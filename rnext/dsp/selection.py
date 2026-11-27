@@ -59,14 +59,17 @@ def release_target(measures):
     A release whose healthy tracks sit above its crushed median carries the
     answer in its own material: the gap between the least-compressed third's
     median DR and the release median, capped to the conservative [0.8, 5.3]
-    range of the class table.  A uniform release (gap < 0.5) says nothing and
-    returns None so the class-table priors apply.
+    range of the class table. If the least-compressed third is still crushed
+    (median DR <= 7) or the gap is < 0.5, return None to keep the class priors.
     """
     drs = [int(m["dr"]) for m in measures]
     if len(drs) < 3:
         return None
     top = sorted(drs)[-max(1, len(drs) // 3):]
-    gap = statistics.median(top) - statistics.median(drs)
+    top_median = statistics.median(top)
+    if top_median <= 7:
+        return None
+    gap = top_median - statistics.median(drs)
     if gap < 0.5:
         return None
     return float(round(min(max(gap, 0.8), 5.3), 1))

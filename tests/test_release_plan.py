@@ -52,6 +52,15 @@ def test_release_target_from_least_compressed_third():
     assert release_target([{"dr": 3}, {"dr": 9}]) is None
 
 
+@pytest.mark.parametrize("drs", [(5, 6, 6, 6, 6, 6, 6, 7, 7, 7), (2, 3, 4, 6)])
+def test_release_target_keeps_prior_when_top_third_is_crushed(drs):
+    assert release_target([{"dr": d} for d in drs]) is None
+
+
+def test_release_target_uses_gap_when_top_third_exceeds_dr_seven():
+    assert release_target([{"dr": d} for d in (5, 6, 6, 6, 8, 9)]) == 2.5
+
+
 def test_material_plan_uses_release_target():
     crushed = {"dr": 5, "rms_tt": -9.0}
     assert material_plan(crushed, 30.0)["target"] == 5.3
