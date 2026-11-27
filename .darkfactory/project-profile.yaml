@@ -1,0 +1,7 @@
+repo_id: "music-restoration"
+stack: ["python-node"]
+l1_profile: "python-node"
+field_mode: "brownfield"
+default_plan: "bugfix"
+taste: []
+domain_skills: {}
