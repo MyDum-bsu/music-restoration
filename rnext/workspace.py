@@ -1,4 +1,4 @@
-"""Working area on a USB drive: unified paths and a strict 40 GiB limit (NTFS, files only)."""
+"""Working area for restoration data: unified paths and a storage budget."""
 import os
 import subprocess
 from pathlib import Path
@@ -16,12 +16,19 @@ def repo_root() -> Path:
 
 def load_config() -> dict:
     cfg = repo_root() / "config" / "workspace.json"
-    if not cfg.is_file():
+    work_dir = os.environ.get("MR_WORK_DIR")
+    if cfg.is_file():
+        conf = json.loads(cfg.read_text(encoding="utf-8"))
+    elif work_dir:
+        conf = {"budget_bytes": 40 * 1024**3,
+                "dirs": {k: k for k in ("inbox", "work", "restored", "masters", "reports")}}
+    else:
         raise WorkspaceError(
             "copy config/workspace.example.json to config/workspace.json and set data_root"
         )
-    conf = json.loads(cfg.read_text(encoding="utf-8"))
-    env_root = os.environ.get("RESTORE_DATA_ROOT")
+    if work_dir:
+        Path(work_dir).mkdir(parents=True, exist_ok=True)
+    env_root = work_dir or os.environ.get("RESTORE_DATA_ROOT")
     if env_root:
         conf["data_root"] = env_root
     root = Path(conf["data_root"])

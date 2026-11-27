@@ -22,6 +22,7 @@ def _fake_repo(tmp_path, cfg=None):
 def _live_there(monkeypatch, root):
     # load_config() resolves the repo root from the module (parents[1] of the
     # source file), not from cwd; pin it to the tmp dir and make tmp the cwd.
+    monkeypatch.delenv("MR_WORK_DIR", raising=False)
     monkeypatch.chdir(root)
     monkeypatch.setattr("rnext.workspace.repo_root", lambda: root)
 

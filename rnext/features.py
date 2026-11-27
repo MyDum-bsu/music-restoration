@@ -27,7 +27,7 @@ def ffprobe_audio(path: str) -> dict:
 
 def decode_s16(path: str, start_s: float | None = None, dur_s: float | None = None) -> tuple[np.ndarray, int]:
     """Decode to int16 PCM [-32768..32767] (no resample/compression). For clip statistics."""
-    cmd = ["ffmpeg", "-v", "error", "-err_detect", "ignore_err"]
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-err_detect", "ignore_err"]
     if start_s is not None:
         cmd += ["-ss", f"{start_s:.6f}"]
     if dur_s is not None:
@@ -43,7 +43,7 @@ def decode_f32(path: str, start_s: float | None = None, dur_s: float | None = No
     """Decode float32 PCM; default stereo, channels=None preserves native channels."""
     native = ffprobe_audio(path) if channels is None else None
     output_channels = native["ch"] if native is not None else channels
-    cmd = ["ffmpeg", "-v", "error", "-err_detect", "explode" if strict else "ignore_err"]
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-err_detect", "explode" if strict else "ignore_err"]
     if strict:
         cmd += ["-xerror"]
     if start_s is not None:
@@ -194,10 +194,11 @@ def band_rms_db(x: np.ndarray, fs: int, frame: int = 16384, hop: int | None = No
     return [round(20.0 * math.log10(float(v) / 1.0), 3) for v in rms]
 
 
-def lufs(path: str) -> dict:
+def lufs(path: str, *, timeout: float | None = None) -> dict:
     """Integrated LUFS/LRA/TP via ffmpeg ebur128."""
-    p = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-filter_complex",
-                        "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True)
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "info", "-i", str(path), "-filter_complex",
+                        "ebur128=peak=true", "-f", "null", "-"], capture_output=True, text=True,
+                       timeout=timeout)
     txt = p.stderr.split("Summary:")[-1]
     import re
     def f(m):

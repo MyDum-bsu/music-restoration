@@ -5,8 +5,11 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import uuid
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -23,8 +26,6 @@ from rnext.dsp.repair import (
 from rnext.dsp.selection import compare, measure, output_violations
 from rnext.dsp.selection import release_target as compute_release_target
 from rnext.dsp.stereo_safety import evaluate_gapless_boundary, plan_album_headroom
-from scripts import audio_measure
-from scripts.restore_one import encode_flac
 
 # One QC contract for the whole delivery path: the defective Preserve branch
 # repairs under -1 dBTP; the dynamics branch keeps its material ceilings.
@@ -50,6 +51,10 @@ def _tmp_path(dest):
 
 def _encode_to(y, sr, path):
     """Encode to `path` (a staging name); the caller commits via os.replace."""
+    # restore_one initializes its CLI state directory on import. Decoding or
+    # inspecting a batch shouldn't require that directory to be writable.
+    from scripts.restore_one import encode_flac
+
     wav_tmp = path.parent / f"__tmp_{uuid.uuid4().hex}.wav"
     try:
         rng = np.random.default_rng(0xC0FFEE)
@@ -91,6 +96,13 @@ def _encoded_qc(x, y, staged, report, source_sr, ceiling):
     return encoded, errors
 
 
+def _integrated_lufs(path):
+    try:
+        return F.lufs(str(path), timeout=600)["lufs"]
+    except subprocess.TimeoutExpired:
+        return None
+
+
 def _loudness_pass(x, y, staged, report, sr, ceiling):
     """Opt-in release loudness: gain under the same effective ceiling, re-encode
     on the staging file, then report what was actually achieved. Never adds
@@ -100,7 +112,7 @@ def _loudness_pass(x, y, staged, report, sr, ceiling):
             "tolerance_lu": LOUDNESS_TOLERANCE_LU,
             "tp_ceiling_dbfs": ceiling}
     report["loudness"] = loud
-    lufs, _tp = audio_measure.lufs_tp(staged)
+    lufs = _integrated_lufs(staged)
     if lufs is None:
         loud.update(result="not_measured",
                     reason="lufs_unmeasurable_on_encoded_candidate")
@@ -125,7 +137,7 @@ def _loudness_pass(x, y, staged, report, sr, ceiling):
         if errors:
             raise ValueError("loudness pass violated output constraints: "
                              + ", ".join(errors))
-        achieved, _ = audio_measure.lufs_tp(staged2)
+        achieved = _integrated_lufs(staged2)
         if achieved is None:
             loud.update(result="not_measured",
                         reason="lufs_unmeasurable_after_gain")
@@ -241,9 +253,7 @@ def _deliver_track(source, dest, x, sr, info, source_sha256, y, report,
     return report
 
 
-def process(source, dest, mode="auto", clip_threshold=None, release_target=None,
-            loudness_target=None, declip_engine="current_snapshot",
-            album_gain_db=None):
+def _read_source(source):
     info = F.ffprobe_audio(str(source))
     if info["ch"] not in (1, 2):
         raise ValueError("mono/stereo input required; multichannel conversion must be explicit")
@@ -251,26 +261,56 @@ def process(source, dest, mode="auto", clip_threshold=None, release_target=None,
     x, sr = F.decode_f32(str(source), strict=True, channels=None)
     if abs(len(x) / sr - info["dur"]) > max(1e-5, 2 / sr):
         raise ValueError("decoded duration differs from container")
-    opts = {
-        "mode": mode,
-        "bits": info["bps"] or 24,
-        "clip_threshold": clip_threshold,
-        "release_target": release_target,
-    }
-    if declip_engine != "current_snapshot":
-        opts["declip_engine"] = declip_engine
-    if album_gain_db is not None:
-        opts["album_gain_db"] = album_gain_db
-    y, report = select_restoration(x, sr, **opts)
+    return info, source_sha256, x, sr
+
+
+def restore_track(source, dest, mode="auto", clip_threshold=None, release_target=None,
+                  loudness_target=None, declip_engine="aspade_v2", album_gain_db=None):
+    info, source_sha256, x, sr = _read_source(source)
+    y, report = select_restoration(x, sr, mode=mode, bits=info["bps"] or 24,
+                                   clip_threshold=clip_threshold, release_target=release_target,
+                                   declip_engine=declip_engine, album_gain_db=album_gain_db)
     if release_target is not None:
         report["release_target"] = release_target
     return _deliver_track(source, dest, x, sr, info, source_sha256, y, report,
                           loudness_target=loudness_target)
 
 
-def _process_album_declip(files, out, *, clip_threshold=None,
-                          loudness_target=None,
-                          declip_engine="current_snapshot"):
+# Historical single-track API used by callers outside the CLI.
+process = restore_track
+
+
+def _map_tracks(job, files, workers):
+    """Yield in input order; only the parent publishes the cumulative report."""
+    if workers == 1 or len(files) == 1:
+        yield from map(job, files)
+    else:
+        with ProcessPoolExecutor(max_workers=min(workers, len(files))) as pool:
+            yield from pool.map(job, files)
+
+
+def _prepare_declip(source, *, clip_threshold, declip_engine):
+    try:
+        info, source_sha256, x, sr = _read_source(source)
+        repaired, mask, prop = propose_declip_candidate(
+            x, sr, bits=info["bps"] or 24, clip_threshold=clip_threshold,
+            declip_engine=declip_engine)
+        return {"source": source, "info": info, "source_sha256": source_sha256,
+                "x": x, "sr": sr, "repaired": repaired, "mask": mask,
+                "proposal": prop, "error": None}
+    except Exception as exc:  # record an individual track failure and continue the album
+        return {"source": source, "error": str(exc)}
+
+
+def _append_report(out, rows, source, row):
+    rows.append(row)
+    tmp = _tmp_path(out / "report.json")
+    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=2, allow_nan=False))
+    tmp.replace(out / "report.json")
+    print(f"{source.name}: {row['status']}", flush=True)
+
+
+def _process_album_declip(files, out, *, clip_threshold, declip_engine, workers):
     """Two-pass Preserve album declip with unified attenuation-only headroom.
 
     Pass 1 computes pre-gain declip proposals per track. `plan_album_headroom`
@@ -280,34 +320,13 @@ def _process_album_declip(files, out, *, clip_threshold=None,
     Pass 2 delivers each track via the identical atomic FLAC + QC contract and
     verifies adjacent gapless track boundaries jointly.
     """
-    if loudness_target is not None:
-        raise ValueError(
-            "album headroom coordination cannot be combined with per-track loudness_target"
-        )
-    staged_items = []
+    prepare = partial(_prepare_declip, clip_threshold=clip_threshold, declip_engine=declip_engine)
+    staged_items = list(_map_tracks(prepare, files, workers))
     proposals = []
-    for source in files:
-        try:
-            info = F.ffprobe_audio(str(source))
-            if info["ch"] not in (1, 2):
-                raise ValueError("mono/stereo input required; multichannel conversion must be explicit")
-            source_sha256 = _sha256(source)
-            x, sr = F.decode_f32(str(source), strict=True, channels=None)
-            if abs(len(x) / sr - info["dur"]) > max(1e-5, 2 / sr):
-                raise ValueError("decoded duration differs from container")
-            repaired, mask, prop = propose_declip_candidate(
-                x, sr, bits=info["bps"] or 24, clip_threshold=clip_threshold,
-                declip_engine=declip_engine)
-            staged_items.append({"source": source, "info": info,
-                                 "source_sha256": source_sha256,
-                                 "x": x, "sr": sr, "repaired": repaired,
-                                 "mask": mask, "proposal": prop, "error": None})
-            proposals.append({"track_id": source.name, "status": prop["status"],
-                              "pre_gain_tp_dbfs": prop.get("pre_gain_tp_dbfs")})
-        except Exception as exc:  # noqa: BLE001 — per-track error recorded in batch report
-            staged_items.append({"source": source, "error": str(exc)})
-            proposals.append({"track_id": source.name, "status": "error",
-                              "pre_gain_tp_dbfs": None})
+    for item in staged_items:
+        prop = item.get("proposal", {})
+        proposals.append({"track_id": item["source"].name, "status": prop.get("status", "error"),
+                          "pre_gain_tp_dbfs": prop.get("pre_gain_tp_dbfs")})
 
     plan = plan_album_headroom(proposals, ceiling_db=PRESERVE_CEILING_DBFS)
     rows = []
@@ -342,15 +361,10 @@ def _process_album_declip(files, out, *, clip_threshold=None,
                     "reason": plan["reason"],
                 }
                 row = _deliver_track(source, out / source.name, item["x"], item["sr"],
-                                     item["info"], item["source_sha256"], y, report,
-                                     loudness_target=loudness_target)
+                                     item["info"], item["source_sha256"], y, report)
             except Exception as exc:  # noqa: BLE001 — per-track error recorded in batch report
                 row = {"source": str(source), "status": "error", "error": str(exc)}
-        rows.append(row)
-        tmp = _tmp_path(out / "report.json")
-        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=2, allow_nan=False))
-        tmp.replace(out / "report.json")
-        print(f"{source.name}: {row['status']}", flush=True)
+        _append_report(out, rows, source, row)
 
     # Joint gapless boundary verification on consecutive delivered stereo tracks.
     boundaries = []
@@ -389,44 +403,41 @@ def _process_album_declip(files, out, *, clip_threshold=None,
     return rows
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--src", required=True)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--mode", choices=("auto", "dynamics", "declip"), default="auto")
-    ap.add_argument("--declip-engine", choices=DECLIP_ENGINES, default="current_snapshot",
-                    help="hard-declipping engine (default current_snapshot; aspade_v2 is the E4 freeze candidate)")
-    ap.add_argument("--album-headroom", action="store_true",
-                    help="coordinate attenuation-only unified album gain and joint gapless checks in declip mode")
-    ap.add_argument("--clip-threshold", type=float, help="explicit symmetric hard-clip level in PCM units")
-    ap.add_argument("--loudness-target", type=float, default=None,
-                    help="opt-in release loudness in LUFS: gain the accepted candidate "
-                         "under the plan's true-peak ceiling and re-run the full encoded QC")
-    args = ap.parse_args()
-    src, out = Path(args.src), Path(args.out)
+def _restore_album_track(source, *, out, **options):
+    try:
+        return restore_track(source, out / source.name, **options)
+    except Exception as exc:  # record per-track errors without aborting the batch
+        return {"source": str(source), "status": "error", "error": str(exc)}
+
+
+def restore_album(src, out, *, mode="auto", clip_threshold=None, loudness_target=None,
+                  declip_engine="aspade_v2", album_headroom=False, workers: int | None = None):
+    """Restore one FLAC or a directory of tracks; return rows in filename order."""
+    if workers is None:
+        workers = min(8, os.cpu_count() or 1)
+    if workers < 1:
+        raise ValueError("--workers must be at least 1")
+    src, out = Path(src), Path(out)
     files = [src] if src.is_file() else sorted(src.glob("*.flac"))
     if not files or any(p.suffix.lower() != ".flac" for p in files):
-        ap.error("provide a FLAC file or a directory containing FLAC tracks")
-    if args.album_headroom:
-        if args.mode != "declip":
-            ap.error("--album-headroom requires --mode declip")
+        raise ValueError("provide a FLAC file or a directory containing FLAC tracks")
+    if album_headroom:
+        if mode != "declip":
+            raise ValueError("--album-headroom requires --mode declip")
         if len(files) < 2:
-            ap.error("--album-headroom requires a directory with at least 2 FLAC tracks")
-        if args.loudness_target is not None:
-            ap.error(
+            raise ValueError("--album-headroom requires a directory with at least 2 FLAC tracks")
+        if loudness_target is not None:
+            raise ValueError(
                 "--album-headroom cannot be combined with --loudness-target "
                 "(per-track loudness pass overrides unified album headroom)"
             )
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
-        ap.error("output must be an empty directory")
+        raise ValueError("output must be an empty directory")
 
-    if args.album_headroom:
-        rows = _process_album_declip(
-            files, out, clip_threshold=args.clip_threshold,
-            loudness_target=None,
-            declip_engine=args.declip_engine)
-        return 1 if any(r["status"] == "error" for r in rows) else 0
+    if album_headroom:
+        return _process_album_declip(files, out, clip_threshold=clip_threshold,
+                                     declip_engine=declip_engine, workers=workers)
 
     # Release-level dynamics prior: the least-compressed third carries the
     # release's own ceiling. Advisory only — a file that cannot be decoded
@@ -443,21 +454,34 @@ def main():
         release_target = compute_release_target(measures)
         print(f"release target: {release_target}", flush=True)
 
+    job = partial(_restore_album_track, out=out, mode=mode, clip_threshold=clip_threshold,
+                  release_target=release_target, loudness_target=loudness_target,
+                  declip_engine=declip_engine)
     rows = []
-    for source in files:
-        try:
-            row = process(source, out / source.name, mode=args.mode,
-                          clip_threshold=args.clip_threshold,
-                          release_target=release_target,
-                          loudness_target=args.loudness_target,
-                          declip_engine=args.declip_engine)
-        except Exception as exc:  # noqa: BLE001 — CLI boundary records per-track error in batch report
-            row = {"source": str(source), "status": "error", "error": str(exc)}
-        rows.append(row)
-        tmp = _tmp_path(out / "report.json")
-        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=2, allow_nan=False))
-        tmp.replace(out / "report.json")
-        print(f"{source.name}: {row['status']}", flush=True)
+    for source, row in zip(files, _map_tracks(job, files, workers)):
+        _append_report(out, rows, source, row)
+    return rows
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--mode", choices=("auto", "dynamics", "declip"), default="auto")
+    ap.add_argument("--declip-engine", choices=DECLIP_ENGINES, default="aspade_v2",
+                    help="hard-declipping engine (default: %(default)s)")
+    ap.add_argument("--workers", type=int, help="parallel tracks (default: CPU count capped at 8)")
+    ap.add_argument("--album-headroom", action="store_true",
+                    help="coordinate attenuation-only unified album gain and joint gapless checks in declip mode")
+    ap.add_argument("--clip-threshold", type=float, help="explicit symmetric hard-clip level in PCM units")
+    ap.add_argument("--loudness-target", type=float, default=None,
+                    help="opt-in release loudness in LUFS: gain the accepted candidate "
+                         "under the plan's true-peak ceiling and re-run the full encoded QC")
+    args = ap.parse_args()
+    try:
+        rows = restore_album(**vars(args))
+    except ValueError as exc:
+        ap.error(str(exc))
     return 1 if any(r["status"] == "error" for r in rows) else 0
 
 

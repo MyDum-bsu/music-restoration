@@ -6,9 +6,18 @@ from rnext.dsp.contour import true_peak_dbfs
 from rnext.dsp.declip_methods import declip_aspade
 from rnext.dsp.predictive import periodic_ar_proposal
 from rnext.dsp.selection import compare, measure, select_track
-from rnext.dsp.sparse import ReconstructionRejected, hard_clip_mask, repair_clipping
+from rnext.dsp.sparse import ReconstructionRejected, hard_clip_mask, repair_clipping as repair_sparse
 
 DECLIP_ENGINES = ("current_snapshot", "aspade_v2")
+
+
+def repair_clipping(x, sr, mask, *, declip_engine="aspade_v2", **options):
+    """Reconstruct masked samples with the selected solver, before delivery QC."""
+    if declip_engine == "aspade_v2":
+        return declip_aspade(x, sr, mask, **options)
+    if declip_engine == "current_snapshot":
+        return repair_sparse(x, sr, mask, **options)
+    raise ValueError(f"unknown declip engine: {declip_engine}")
 
 
 def _unchanged(x, common, reason, status="kept_original", repair=None):
@@ -65,7 +74,7 @@ def propose_declip_candidate(x, sr, *, bits=24, clip_threshold=None,
 
     if declip_engine == "aspade_v2":
         try:
-            repaired, info = declip_aspade(x, sr, mask)
+            repaired, info = repair_clipping(x, sr, mask, declip_engine=declip_engine)
         except ReconstructionRejected as exc:
             return x.copy(), mask, {**common, "status": "qc_fallback_original",
                                     "reason": str(exc), "pre_gain_tp_dbfs": None,
@@ -79,7 +88,7 @@ def propose_declip_candidate(x, sr, *, bits=24, clip_threshold=None,
             common["chosen"] = "periodic_float_ar"
         else:
             try:
-                repaired, info = repair_clipping(x, sr, mask, frame=frame)
+                repaired, info = repair_clipping(x, sr, mask, declip_engine=declip_engine, frame=frame)
             except ReconstructionRejected as exc:
                 return x.copy(), mask, {**common, "status": "qc_fallback_original",
                                         "reason": str(exc), "pre_gain_tp_dbfs": None,
@@ -147,7 +156,7 @@ def finalize_declip_candidate(x, repaired, mask, proposal, sr, *,
 
 
 def select_restoration(x, sr, mode="auto", bits=24, clip_threshold=None,
-                       release_target=None, *, declip_engine="current_snapshot",
+                       release_target=None, *, declip_engine="aspade_v2",
                        album_gain_db=None):
     if mode not in ("auto", "dynamics", "declip"):
         raise ValueError("unknown restoration mode")
@@ -197,7 +206,7 @@ def select_restoration(x, sr, mode="auto", bits=24, clip_threshold=None,
         common["chosen"] = "periodic_float_ar"
     else:
         try:
-            repaired, info = repair_clipping(x, sr, mask, frame=frame)
+            repaired, info = repair_clipping(x, sr, mask, declip_engine=declip_engine, frame=frame)
         except ReconstructionRejected as exc:
             return _unchanged(x, common, str(exc), status="qc_fallback_original")
         info["predictive_confidence"] = {k: v for k, v in prediction.items() if k != "gaps"}
@@ -224,3 +233,6 @@ def select_restoration(x, sr, mode="auto", bits=24, clip_threshold=None,
                "comparison_note": "dynamics proxies are descriptive; selection is defect-specific",
                "policy": {"method": info["method"], "frame": frame,
                           "iterations": info["iterations_limit"]}}
+
+
+repair_audio = select_restoration
