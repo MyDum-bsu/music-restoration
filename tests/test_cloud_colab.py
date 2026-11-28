@@ -574,6 +574,25 @@ def test_album_inputs_packed_once_and_stopped_on_exception(tmp_path):
     assert calls == ['new', 'upload', 'upload', 'exec', 'stop', 'sessions']
 
 
+def test_separator_input_stays_float32_with_double_precision_resampling(monkeypatch):
+    from functools import partial
+    from scipy import signal
+    from rnext.cloud.colab_worker import _native_stems
+
+    # 48 kHz -> 44.1 kHz uses a 147:160 polyphase filter. Supply the FIR in
+    # float64 to exercise promotion independently of SciPy's default tap dtype.
+    taps = signal.firwin(3201, 1 / 160, window=('kaiser', 5.0))
+    monkeypatch.setattr(signal, 'resample_poly', partial(signal.resample_poly, window=taps))
+    mix = np.ones((480, 2), dtype=np.float64)
+
+    def separate(stereo):
+        assert stereo.shape == (441, 2)
+        assert stereo.dtype == np.float32
+        return {'vocals': stereo}
+
+    assert _native_stems(mix, 48000, 44100, separate)['vocals'].shape == mix.shape
+
+
 @pytest.mark.parametrize('task', ['demucs', 'bs_roformer'])
 def test_album_worker_delivers_native_pcm24_after_one_album_gain(tmp_path, monkeypatch, task):
     """Run the rendered worker and both transfer boundaries; fake only Colab/CUDA inference."""
@@ -598,6 +617,7 @@ def test_album_worker_delivers_native_pcm24_after_one_album_gain(tmp_path, monke
         # A stem estimate deliberately inconsistent with the source: only the
         # dry residual can reconstruct the remainder. Vocals must not pump.
         def separate(stereo):
+            assert stereo.dtype == np.float32
             return {k: stereo * (.7 if k == 'vocals' else 0.)
                     for k in ('bass', 'drums', 'other', 'vocals')}
         return 44100, separate

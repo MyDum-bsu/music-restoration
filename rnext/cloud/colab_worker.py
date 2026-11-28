@@ -198,6 +198,8 @@ def _native_stems(mix, sr, model_sr, separate):
     divisor = math.gcd(sr, model_sr)
     up, down = model_sr // divisor, sr // divisor
     stereo = resample_poly(mix.astype(np.float32), up, down, axis=0)
+    # Float64 FIR taps can promote the result; both separators expect float32.
+    stereo = stereo.astype(np.float32, copy=False)
     if mix.shape[1] == 1:
         stereo = np.repeat(stereo, 2, axis=1)
     stems = separate(stereo)
