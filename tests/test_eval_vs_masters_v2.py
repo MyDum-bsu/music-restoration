@@ -140,10 +140,13 @@ def steady_tone_lufs(pcm, hz):
 
 def test_blind_pack_measured_on_exported_audio(tmp_path):
     frequencies = dict(zip(SIDES, (100, 500, 2000, 3500)))
-    for n in range(1, 6):
-        for i, side in enumerate(SIDES):
-            tone(tmp_path / side / f'{n:02} {side}.wav', 34, frequencies[side],
-                 (.8, .25, .08, .02)[i], 0, quiet_until=4)
+    for i, side in enumerate(SIDES):
+        first = tmp_path / side / f'01 {side}.wav'
+        tone(first, 34, frequencies[side], (.8, .25, .08, .02)[i], 0, quiet_until=4)
+        # Track selection needs five numbered inputs, but the tone oracle only
+        # needs one recording per side. Don't store five identical PCM copies.
+        for n in range(2, 6):
+            (first.parent / f'{n:02} {side}.wav').hardlink_to(first)
     out = tmp_path / 'listening'
     assert abx_pack.main(['--manifest', str(manifest(tmp_path)), '--out', str(out),
                           '--seed', '23', '--target-lufs', '0']) == 0

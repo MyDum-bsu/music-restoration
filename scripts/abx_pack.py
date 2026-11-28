@@ -79,29 +79,33 @@ def write_pcm24(path, x):
         out.writeframes(packed.tobytes())
 
 
-def prepare_item(scratch, variants, start, rng):
+def read_excerpt(path, start):
+    """Read the same aligned interval at the delivery rate in both passes."""
+    x, sr = arena.decode_pcm(path, start, SECONDS, stereo=True)
+    if len(x) != SECONDS * sr:
+        raise ValueError(f'{path}: incomplete excerpt at {start}s')
+    if sr != RATE:
+        gcd = math.gcd(sr, RATE)
+        x = resample_poly(x, RATE // gcd, sr // gcd, axis=0)
+    return x
+
+
+def prepare_item(variants, start, rng):
     names = list(variants)
     rng.shuffle(names)
     key = dict(zip('ABCD', names))
-    scratch.mkdir()
     measurements = {}
     for label, name in key.items():
         path = variants[name]
-        x, sr = arena.decode_pcm(path, start, SECONDS, stereo=True)
-        if len(x) != SECONDS * sr:
-            raise ValueError(f'{path}: incomplete excerpt at {start}s')
-        if sr != RATE:
-            gcd = math.gcd(sr, RATE)
-            x = resample_poly(x, RATE // gcd, sr // gcd, axis=0)
-        measurements[label] = loudness(x, path), true_peak_dbfs(x, RATE)
-        np.save(scratch / f'{label}.npy', x)
+        x = read_excerpt(path, start)
+        measurements[label] = path, loudness(x, path), true_peak_dbfs(x, RATE)
     return measurements, key
 
 
-def render_item(root, item_id, scratch, measurements, target):
+def render_item(root, item_id, start, measurements, target):
     files = {}
-    for label, (i, tp) in measurements.items():
-        x = np.load(scratch / f'{label}.npy', allow_pickle=False)
+    for label, (path, i, tp) in measurements.items():
+        x = read_excerpt(path, start)
         rel = f'audio/{item_id}_{label}.wav'
         dst = root / rel
         gain = target - i
@@ -151,18 +155,20 @@ def build_pack(manifest, out, count=3, sides=None, target=-20., seed=None):
     with TemporaryDirectory(dir=out.parent) as tmp:
         root = Path(tmp) / 'pack'
         (root / 'audio').mkdir(parents=True)
-        measurements, key = {}, {}
+        # Only stage deliverables. Retain paths, offsets and levels across the
+        # pack-wide headroom pass, not a second (float PCM) copy of the pack.
+        plans_to_render, key = [], {}
         for index in np.linspace(0, len(eligible) - 1, count).round().astype(int):
             release, n, variants, ref, duration = eligible[index]
             start = climax(ref, duration)
             item_id = f'item{len(key) + 1:02}'
-            stats, labels = prepare_item(Path(tmp) / item_id, variants, start, rng)
-            measurements[item_id] = stats
+            stats, labels = prepare_item(variants, start, rng)
+            plans_to_render.append((item_id, start, stats))
             key[item_id] = {'release': release, 'track': n, 'start_s': start, 'labels': labels}
             # One feasible target for the entire pack, not separate peak clamps.
-            target = min(target, *(i - tp - 1.1 for i, tp in stats.values()))
-        items = [render_item(root, item_id, Path(tmp) / item_id, stats, target)
-                 for item_id, stats in measurements.items()]
+            target = min(target, *(i - tp - 1.1 for _, i, tp in stats.values()))
+        items = [render_item(root, item_id, start, stats, target)
+                 for item_id, start, stats in plans_to_render]
         for filename, payload in [('pack.json', {'items': items}), ('answer_key.json', key)]:
             (root / filename).write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n',
                                          encoding='utf-8')
