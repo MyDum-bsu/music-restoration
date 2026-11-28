@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 import wave
 
 import numpy as np
@@ -102,19 +103,38 @@ def test_aria2_runs_once_with_literal_source(tmp_path, monkeypatch, magnet):
     assert '--seed-time=0' in cmd
 
 
-def test_transmission_fallback_waits_for_completion(tmp_path, monkeypatch):
-    # Model a client which calls its completion script, then keeps seeding.
-    binary = tmp_path / 'transmission-cli'
-    binary.write_text('#!/bin/sh\n[ "$1" = -g ] && [ "$3" = -w ] && [ "$5" = -f ] || exit 7\n'
-                      'printf track > "$4/01.flac"\n"$6" || exit 8\nexec /bin/sleep 60\n')
-    binary.chmod(0o700)
-    monkeypatch.setenv('PATH', str(tmp_path))
+@pytest.mark.parametrize('completed', [True, False])
+def test_transmission_fallback_waits_for_completion(tmp_path, monkeypatch, completed):
+    # Mock discovery and the child, not PATH: writable test storage may be noexec.
+    monkeypatch.setattr(shutil, 'which', {'transmission-cli': 'transmission-cli'}.get)
+    launch = MagicMock()
+    monkeypatch.setattr(subprocess, 'Popen', launch)
+    proc = launch.return_value.__enter__.return_value
+    proc.poll.return_value = None if completed else 0
     dest = tmp_path / 'incoming'
-    torrent_intake.download_torrent(MAGNET, dest, timeout=5)
-    assert (dest / '01.flac').read_text() == 'track'
-    binary.write_text('#!/bin/sh\nexit 0\n')  # successful exit is not proof of a full download
-    with pytest.raises(torrent_intake.IntakeError, match='before completion'):
-        torrent_intake.download_torrent(MAGNET, tmp_path / 'other', timeout=5)
+
+    def wait(timeout):
+        cmd, = launch.call_args.args
+        assert cmd[0] == 'transmission-cli' and cmd[-1] == MAGNET
+        assert cmd[cmd.index('-w') + 1] == str(dest)
+        config = Path(cmd[cmd.index('-g') + 1])
+        hook = Path(cmd[cmd.index('-f') + 1])
+        assert hook.is_file() and hook.parent == config
+        if completed and not proc.terminate.called:
+            (config / 'complete').touch()  # completion hook ran; client still seeds
+            raise subprocess.TimeoutExpired(cmd, timeout)
+        return 0
+
+    proc.wait.side_effect = wait
+    if completed:
+        torrent_intake.download_torrent(MAGNET, dest, timeout=5)
+        proc.terminate.assert_called_once_with()
+    else:  # a successful exit is not proof of a full download
+        with pytest.raises(torrent_intake.IntakeError, match='before completion'):
+            torrent_intake.download_torrent(MAGNET, dest, timeout=5)
+        proc.terminate.assert_not_called()
+    launch.assert_called_once()
+    assert proc.wait.called
 
 
 @pytest.mark.parametrize('source', ['', 'magnet:?dn=only', 'magnet:?xt=urn:btih:short',
