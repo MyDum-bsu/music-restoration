@@ -24,7 +24,8 @@ import re
 import shlex
 import shutil
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -440,3 +441,59 @@ def list_remote(
     if not isinstance(data, list):
         raise DriveError(f"rclone lsjson expected a JSON list for {remote_uri}")
     return data
+
+
+def album_name(name: str) -> str:
+    """An album ID is one literal local and remote path component, never a URI."""
+    if (not isinstance(name, str) or not name or name != name.strip()
+            or validate_remote_subpath(name) != name or '/' in name
+            or not name.isprintable() or _is_blocked_entry_name(name)):
+        raise DriveError(f'invalid album name: {name!r}')
+    return name
+
+
+def pull_album(album: str, dest: Path, *, remote_base: str | None = None,
+               dry_run: bool = True, rclone_bin: str | None = None,
+               runner: Any = subprocess.run) -> DriveTransferResult:
+    """Copy intake/<album> (orig/ and optional masters/<alias>/) into a fresh dest."""
+    dest = Path(dest)
+    if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
+        raise DriveError(f'album pull requires a new or empty directory: {dest}')
+    result = download_path(f'intake/{album_name(album)}', dest, remote_base=remote_base,
+                           dry_run=dry_run, rclone_bin=rclone_bin, runner=runner)
+    if result.executed and not (dest / 'orig').is_dir():
+        raise DriveError(f'intake album is missing orig/: {dest}')
+    return result
+
+
+def push_album(run_dir: Path, *, remote_base: str | None = None,
+               dry_run: bool = True, rclone_bin: str | None = None,
+               runner: Any = subprocess.run) -> DriveTransferResult:
+    """Publish a completed YYYY-MM-DD_album tree to runs/ and check every file."""
+    run_dir = Path(run_dir)
+    stamp, _, name = run_dir.name.partition('_')
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', stamp):
+        raise DriveError('expected a YYYY-MM-DD_album run directory')
+    try:
+        date.fromisoformat(stamp)
+    except ValueError as exc:
+        raise DriveError(f'invalid run date: {stamp}') from exc
+    subpath = f'runs/{stamp}_{album_name(name)}'
+    if not (run_dir / 'REPORT.md').is_file():
+        raise DriveError(f'run is missing REPORT.md: {run_dir}')
+    if run_dir.is_symlink() or any(p.is_symlink() for p in run_dir.rglob('*')):
+        raise DriveError(f'run must contain regular files, not symlinks: {run_dir}')
+    # A fresh worker may not know about an earlier run on the same day.
+    # Never mix new tracks/keys with a previously published (or partial) pack.
+    uri = build_remote_uri(subpath, remote_base)
+    binary = (find_rclone_bin(rclone_bin) or 'rclone') if dry_run else _require_rclone_bin(rclone_bin)
+    cmd = [binary, 'lsjson', '--stat', *_RCLONE_RETRY_FLAGS, uri]
+    if not dry_run:
+        stat = runner(cmd, capture_output=True, text=True)
+        if stat.returncode == 0:
+            raise DriveError(f'run already exists: {uri}')
+        if stat.returncode not in (3, 4):  # rclone: directory/file not found
+            raise DriveError(f'cannot inspect run destination (exit {stat.returncode}): {uri}')
+    transfer = upload_path(run_dir, subpath, remote_base=remote_base, dry_run=dry_run,
+                           verify=True, rclone_bin=rclone_bin, runner=runner)
+    return replace(transfer, commands=[cmd, *transfer.commands])
