@@ -712,7 +712,8 @@ def test_cli_gpu_arm_reaches_arena(tmp_path, monkeypatch):
     work = tmp_path / 'work'
     assert pipeline.main(['--local-in', str(source), '--work-dir', str(work), '--gpu-stem']) == 0
     assert len(calls) == 1 and calls[0].task == 'demucs'
-    summary, = work.glob('runs/*/arena/summary.json')
+    run, = (work / 'runs').iterdir()
+    summary = run / 'arena' / 'summary.json'
     release, = json.loads(summary.read_text())['releases']
     assert release['masters'] == ['Reference']
     assert set(release['candidates']) == {'ours_cpu_v3', 'ours_gpu_stem'}
