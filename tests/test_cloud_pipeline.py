@@ -113,19 +113,21 @@ def test_transmission_fallback_waits_for_completion(tmp_path, monkeypatch, compl
     proc.poll.return_value = None if completed else 0
     dest = tmp_path / 'incoming'
 
-    def wait(timeout):
+    def wait_results():
         cmd, = launch.call_args.args
         assert cmd[0] == 'transmission-cli' and cmd[-1] == MAGNET
         assert cmd[cmd.index('-w') + 1] == str(dest)
         config = Path(cmd[cmd.index('-g') + 1])
         hook = Path(cmd[cmd.index('-f') + 1])
         assert hook.is_file() and hook.parent == config
-        if completed and not proc.terminate.called:
+        if completed:
+            proc.terminate.assert_not_called()
             (config / 'complete').touch()  # completion hook ran; client still seeds
-            raise subprocess.TimeoutExpired(cmd, timeout)
-        return 0
+            yield subprocess.TimeoutExpired(cmd, 1)
+            proc.terminate.assert_called_once_with()
+        yield 0  # child has exited
 
-    proc.wait.side_effect = wait
+    proc.wait.side_effect = wait_results()
     if completed:
         torrent_intake.download_torrent(MAGNET, dest, timeout=5)
         proc.terminate.assert_called_once_with()
@@ -134,7 +136,7 @@ def test_transmission_fallback_waits_for_completion(tmp_path, monkeypatch, compl
             torrent_intake.download_torrent(MAGNET, dest, timeout=5)
         proc.terminate.assert_not_called()
     launch.assert_called_once()
-    assert proc.wait.called
+    assert proc.wait.call_count == (2 if completed else 1)
 
 
 @pytest.mark.parametrize('source', ['', 'magnet:?dn=only', 'magnet:?xt=urn:btih:short',
@@ -270,7 +272,6 @@ def tone(path, hz):
         f.writeframes(np.rint(1000 * np.sin(t * 2 * np.pi * hz)).astype('<i2').tobytes())
 
 
-@pytest.mark.skipif(not all(map(shutil.which, ('ffmpeg', 'ffprobe', 'flac'))), reason='worker codecs required')
 @pytest.mark.parametrize('masters', [(), ('master A', 'master B')])
 def test_real_audio_through_verified_push(tmp_path, remote, monkeypatch, masters):
     src = remote.root / 'intake/Test Album'
