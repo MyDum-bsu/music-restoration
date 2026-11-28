@@ -2,7 +2,7 @@
 """Reproducible eval harness: our per-track restoration vs master restorations.
 
 Turns "how close is our restoration to the masters" into numbers anyone can
-reproduce.  Every metric comes from scripts/audio_measure.py (DR, crest, LUFS,
+reproduce.  Legacy triplets use scripts/audio_measure.py (DR, crest, LUFS,
 true peak, clipping; plus the spike count and the 1/3-octave band vector from
 the same float decode, as in scripts/experiment/compare_restore.py).  A missing
 side, an empty side, an unreadable corpus or a metric absent from the
@@ -30,6 +30,9 @@ Arena manifest (same CLI, paths relative to the manifest):
 summary.json contains a per-release, symmetric distance matrix in each metric's
 own units (no sum of dB, counts and degrees), mean inter-master distances and,
 when orig is available, verdicts relative to orig for each candidate/reference.
+Arena mono/stereo metrics use the repository's TT, gated BS.1770 and 4x
+true-peak PCM kernels regardless of container. PCM WAV needs no external tools;
+other encodings use ffmpeg/ffprobe to decode.
 
 `band_rms_db` is a per-file 30-band vector, so its delta is pairwise: the delta
 columns hold the mean absolute band delta versus the master side, while the
@@ -50,6 +53,7 @@ import json
 from itertools import combinations
 import random
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -163,6 +167,58 @@ def arena_features(x, sr, bands):
     return result
 
 
+def decode_pcm(path: Path, start_s=None, dur_s=None, *, stereo=False):
+    """Decode [frame, channel] float PCM; no codec subprocess for PCM WAV.
+
+    scipy reads 24-bit integers left-justified, so the scale is determined
+    by the storage dtype, not the number of significant bits in the header.
+    """
+    if path.suffix.lower() == '.wav':
+        from scipy.io import wavfile
+        try:
+            sr, raw = wavfile.read(path)
+        except ValueError:
+            pass  # e.g. ADPCM in a WAV container needs an external decoder
+        else:
+            if not raw.size:
+                raise EvalError(f'{path}: empty WAV')
+            channels = 1 if raw.ndim == 1 else raw.shape[1]
+            if not stereo or channels <= 2:
+                first = round((start_s or 0) * sr)
+                stop = None if dur_s is None else first + round(dur_s * sr)
+                x = raw[first:stop].reshape(-1, channels).astype(np.float32)
+                if raw.dtype.kind in 'iu':
+                    scale = 2 ** (8 * raw.dtype.itemsize - 1)
+                    if raw.dtype.kind == 'u':  # WAV PCM8 is unsigned
+                        x -= scale
+                    x /= scale
+                if stereo and x.shape[1] == 1:
+                    x = np.repeat(x * np.float32(0.5**0.5), 2, axis=1)
+                if not np.all(np.isfinite(x)):
+                    raise EvalError(f'{path}: non-finite WAV samples')
+                return x, sr
+    try:
+        return F.decode_f32(str(path), start_s, dur_s, channels=2 if stereo else None)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise EvalError(f'{path}: decoding this format requires working ffmpeg/ffprobe: {exc}') from exc
+
+
+def pcm_measurement(path, x, sr):
+    """Measure the arena fields in audio_measure units on already-decoded PCM."""
+    from rnext.dsp.album_profiler import integrated_lufs
+    from rnext.dsp.contour import true_peak_dbfs
+
+    if x.shape[1] > 2:
+        # BS.1770 multichannel weights require layout metadata, not just PCM.
+        return audio_measure.analyse(path, quick=True)
+    if sr < 4000:
+        raise EvalError(f'{path}: sample rate {sr} too low for K-weighted loudness')
+    dr, _, _, peak, rms = F.tt_dr(x, sr)
+    x16 = np.clip(np.rint(x * 32768), -32768, 32767)
+    return {'dr': dr, 'crest_tt': round(peak - rms, 2), 'lufs_i': integrated_lufs(x, sr),
+            'tp_dbfs': true_peak_dbfs(x, sr), 'clipped_samples': int((np.abs(x16) >= 32767).sum())}
+
+
 def measure_file(path: Path, *, arena=False) -> dict:
     """audio_measure metrics for one file plus spikes and the band vector.
 
@@ -173,17 +229,22 @@ def measure_file(path: Path, *, arena=False) -> dict:
     build attenuates that remix by -3 dB, which would hide every full-scale
     spike of a mono take; stereo files (the corpora) decode identically.
     """
-    row = audio_measure.analyse(path, quick=arena)
+    if arena:
+        x, sr = decode_pcm(path)
+        row = pcm_measurement(path, x, sr)
+    else:
+        row = audio_measure.analyse(path, quick=False)
     if row.get("error"):
         raise EvalError(f"{path}: does not decode ({row['error']})")
     pairs = (("dr14", "dr"), ("crest_db", "crest_tt"), ("lufs", "lufs_i"),
              ("true_peak_db", "tp_dbfs"), ("clip_samples", "clipped_samples"))
     missing = [name for name, key in pairs if row.get(key) is None]
     if missing:
-        raise EvalError(f"{path}: audio_measure returned no {', '.join(missing)}")
+        raise EvalError(f"{path}: measurement returned no {', '.join(missing)}")
     if arena and not all(np.isfinite(row[key]) for _, key in pairs):
         raise EvalError(f"{path}: non-finite audio measurement")
-    x, sr = F.decode_f32(str(path), channels=None)
+    if not arena:
+        x, sr = F.decode_f32(str(path), channels=None)
     if x is None or x.size == 0:
         raise EvalError(f"{path}: cannot decode for spikes/bands")
     bands = F.band_rms_db(x, sr)

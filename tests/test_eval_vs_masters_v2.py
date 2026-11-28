@@ -6,13 +6,19 @@ import wave
 import numpy as np
 import pytest
 
-from rnext import features as F
+from scipy.io import wavfile
 from scripts import abx_pack, eval_vs_masters as arena
 
 
 MASTERS = ('alias_divas', 'lichnoy_yozhyg')
 CANDIDATES = ('ours_cpu_v3', 'ours_gpu_stem')
 SIDES = (*MASTERS, *CANDIDATES)
+
+
+@pytest.fixture(autouse=True)
+def no_external_tools(monkeypatch, tmp_path):
+    # Exercise the production PCM path even on machines with ffmpeg installed.
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty-bin'))
 
 
 def manifest(root, baseline=False):
@@ -34,6 +40,16 @@ def tone(path, seconds, hz, gain, phase, rate=12000, quiet_until=0):
     with wave.open(str(path), 'wb') as f:
         f.setparams((2, 2, rate, 0, 'NONE', 'not compressed'))
         f.writeframes(np.round(32767 * lr).astype('<i2').tobytes())
+
+
+def test_unsigned_mono_wav_is_centered_before_downmix(tmp_path):
+    path = tmp_path / 'mono.wav'
+    wavfile.write(path, 8000, np.array([0, 128, 192, 255], dtype=np.uint8))
+    native, rate = arena.decode_pcm(path)
+    assert rate == 8000
+    np.testing.assert_array_equal(native[:, 0], [-1.0, 0.0, 0.5, 127/128])
+    stereo, _ = arena.decode_pcm(path, 1/rate, 2/rate, stereo=True)
+    np.testing.assert_allclose(stereo, [[0, 0], [0.5**1.5, 0.5**1.5]])
 
 
 def test_overall_verdict_reads_summary_cells():
@@ -109,6 +125,19 @@ def test_spectrum_waveform_overlays(tmp_path, monkeypatch):
     assert (tmp_path / 'plots/1_title.png').is_file()
 
 
+def steady_tone_lufs(pcm, hz):
+    """Independent BS.1770 oracle for steady 48 kHz stereo tones. Every block
+    passes the gate, so multiply measured channel power by the two published
+    K-filter power responses at the tone frequency (ITU-R BS.1770, Annex 1).
+    """
+    z = np.exp(-2j * np.pi * hz / 48000)
+    shelf = (1.53512485958697 - 2.69169618940638*z + 1.19839281085285*z*z) / (
+        1 - 1.69065929318241*z + 0.73248077421585*z*z)
+    highpass = (1 - 2*z + z*z) / (1 - 1.99004745483398*z + 0.99007225036621*z*z)
+    power = np.mean(np.square(pcm), axis=0).sum()
+    return -0.691 + 10 * np.log10(power * abs(shelf * highpass)**2)
+
+
 def test_blind_pack_measured_on_exported_audio(tmp_path):
     frequencies = dict(zip(SIDES, (100, 500, 2000, 3500)))
     for n in range(1, 6):
@@ -135,12 +164,14 @@ def test_blind_pack_measured_on_exported_audio(tmp_path):
         for label, rel in item['files'].items():
             assert not any(s in rel for s in SIDES)
             path = out / rel
-            info = F.ffprobe_audio(str(path))
-            assert (info['dur'], info['sr'], info['ch'], info['bps']) == (30., 48000, 2, 24)
-            # Verify the answer map from the audio content, not the generator's claims.
-            excerpt, sr = F.decode_f32(str(path), dur_s=1)
-            dominant_hz = np.abs(np.fft.rfft(excerpt[:, 0])).argmax() * sr / len(excerpt)
-            assert dominant_hz == pytest.approx(frequencies[answer['labels'][label]], abs=1)
-            measured.append(F.lufs(str(path))['lufs'])  # independent ebur128 reading
+            with wave.open(str(path), 'rb') as f:
+                assert (f.getnframes(), f.getframerate(), f.getnchannels(), f.getsampwidth()) == (
+                    30 * 48000, 48000, 2, 3)
+            sr, samples = wavfile.read(path)
+            pcm = samples.astype(np.float64) / 2**31  # left-justified PCM24
+            dominant_hz = np.abs(np.fft.rfft(pcm[:sr, 0])).argmax()
+            hz = frequencies[answer['labels'][label]]
+            assert dominant_hz == pytest.approx(hz, abs=1)
+            measured.append(steady_tone_lufs(pcm, hz))
         assert max(measured) - min(measured) <= .15
         assert max(abs(i - item['matched_lufs']) for i in measured) <= .1 + 1e-9

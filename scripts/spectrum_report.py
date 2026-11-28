@@ -40,7 +40,7 @@ from matplotlib.gridspec import GridSpec  # noqa: E402
 from scipy import signal  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from rnext import features as F  # noqa: E402
+from scripts.eval_vs_masters import EvalError, decode_pcm, index_side  # noqa: E402
 
 
 def _register_fonts() -> None:
@@ -195,7 +195,7 @@ def master_curves(paths):
     """Reduce named master files to compact plot data in their native Hz and seconds."""
     curves = {}
     for alias, path in paths.items():
-        x, rate = F.decode_f32(str(path))
+        x, rate = decode_pcm(path, stereo=True)
         lo, hi = envelope(x)
         times = np.linspace(0, (len(x) - 1) / rate, len(lo))
         levels, centers = band_rms(x, rate)
@@ -360,7 +360,6 @@ def main(argv=None) -> int:
     o_files = [p for p in sorted(orig.glob("*.flac")) if not p.name.startswith("_")]
     masters = {}
     if args.master:
-        from scripts.eval_vs_masters import EvalError, index_side
         try:
             for spec in args.master:
                 alias, _, raw = spec.partition('=')
@@ -381,8 +380,8 @@ def main(argv=None) -> int:
         ti = track_no(rf.name)
         name = clean(rf.stem)
         print(f"[{ti}] {name}", flush=True)
-        xo, sr = F.decode_f32(str(of))
-        xr, sr2 = F.decode_f32(str(rf))
+        xo, sr = decode_pcm(of, stereo=True)
+        xr, sr2 = decode_pcm(rf, stereo=True)
         duration = min(len(xo) / sr, len(xr) / sr2)
         xo, xr = xo[:round(duration * sr)], xr[:round(duration * sr2)]
         so_o, t, rows = spectrogram(xo, sr)

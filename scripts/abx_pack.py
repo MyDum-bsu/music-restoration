@@ -10,6 +10,7 @@ Use --sides REF1 REF2 CPU GPU to choose from a larger arena. Labels shuffle
 independently per track; use --seed only for reproducible/private experiments.
 Share pack.json and audio/, NOT answer_key.json. Outputs have uniform PCM
 format, length and no source tags. Matching uses static gain, never a limiter.
+PCM WAV packs run without ffmpeg/ffprobe; compressed inputs need the codec tools.
 """
 from __future__ import annotations
 
@@ -19,16 +20,20 @@ import math
 import random
 import subprocess
 import sys
+import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from scipy.signal import resample_poly
 
 if __package__:
     from . import eval_vs_masters as arena
 else:
     import eval_vs_masters as arena
 from rnext import features as F
+from rnext.dsp.album_profiler import integrated_lufs
+from rnext.dsp.contour import true_peak_dbfs
 
 SECONDS = 30
 RATE = 48000
@@ -36,7 +41,7 @@ RATE = 48000
 
 def climax(path, duration):
     """Maximum 30-second energy on a one-second grid inside common duration."""
-    x, sr = F.decode_f32(str(path))
+    x, sr = arena.decode_pcm(path, stereo=True)
     seconds = min(len(x) // sr, int(duration))
     if seconds < SECONDS:
         raise ValueError(f"{path}: less than {SECONDS} seconds of common audio")
@@ -45,26 +50,33 @@ def climax(path, duration):
     return int(np.argmax(np.convolve(energy, np.ones(SECONDS), mode='valid')))
 
 
-def ffmpeg(args):
-    return subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-nostats", *args],
-                          check=True, capture_output=True, text=True)
+def duration_seconds(path):
+    if path.suffix.lower() == '.wav':
+        try:
+            with wave.open(str(path), 'rb') as src:
+                return src.getnframes() / src.getframerate()
+        except wave.Error:  # e.g. IEEE float WAV unsupported by stdlib wave
+            x, sr = arena.decode_pcm(path)
+            return len(x) / sr
+    return F.ffprobe_audio(str(path))['dur']
 
 
-def levels(path):
-    """Integrated LUFS and conservative true peak from the final EBU R128 frame.
+def loudness(x, path):
+    value = integrated_lufs(x, RATE)
+    if value is None or not math.isfinite(value):
+        raise ValueError(f'{path}: unmeasurable excerpt')
+    return value
 
-    Frame metadata retains three decimals; the human-readable summary rounds
-    integrated loudness to tenths, which would consume the matching tolerance.
-    """
-    meter = 'ebur128=metadata=1:peak=true,ametadata=mode=print:file=-'
-    proc = ffmpeg(['-v', 'error', '-i', str(path), '-af', meter, '-f', 'null', '-'])
-    last = proc.stdout.rsplit('frame:', 1)[-1].splitlines()
-    fields = dict(line.split('=', 1) for line in last if line.startswith('lavfi.r128.'))
-    i = float(fields['lavfi.r128.I'])
-    linear_peak = float(fields['lavfi.r128.true_peak'])
-    if not math.isfinite(i) or i <= -70 or not math.isfinite(linear_peak):
-        raise ValueError(f"{path}: unmeasurable excerpt")
-    return i, 20 * math.log10(linear_peak + 0.0005)  # upper bound after metadata rounding
+
+def write_pcm24(path, x):
+    """Write a tag-free stereo WAV, with exactly three little-endian bytes per sample."""
+    samples = np.rint(x * (1 << 23))
+    if samples.max() >= 1 << 23 or samples.min() < -(1 << 23):
+        raise ValueError(f'{path}: would clip the listening excerpt')
+    packed = samples.astype('<i4').view(np.uint8).reshape(-1, 4)[:, :3]
+    with wave.open(str(path), 'wb') as out:
+        out.setparams((2, 3, RATE, len(x), 'NONE', 'not compressed'))
+        out.writeframes(packed.tobytes())
 
 
 def prepare_item(scratch, variants, start, rng):
@@ -74,20 +86,22 @@ def prepare_item(scratch, variants, start, rng):
     scratch.mkdir()
     measurements = {}
     for label, name in key.items():
-        src = scratch / f'{label}.wav'
-        ffmpeg(['-v', 'error', '-ss', str(start), '-i', str(variants[name]), '-t', str(SECONDS),
-                '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1', '-ac', '2',
-                '-ar', str(RATE), '-c:a', 'pcm_f32le', str(src)])
-        if abs(F.ffprobe_audio(str(src))['dur'] - SECONDS) > 0.5 / RATE:
-            raise ValueError(f"{variants[name]}: incomplete excerpt at {start}s")
-        measurements[label] = levels(src)
+        path = variants[name]
+        x, sr = arena.decode_pcm(path, start, SECONDS, stereo=True)
+        if len(x) != SECONDS * sr:
+            raise ValueError(f'{path}: incomplete excerpt at {start}s')
+        if sr != RATE:
+            gcd = math.gcd(sr, RATE)
+            x = resample_poly(x, RATE // gcd, sr // gcd, axis=0)
+        measurements[label] = loudness(x, path), true_peak_dbfs(x, RATE)
+        np.save(scratch / f'{label}.npy', x)
     return measurements, key
 
 
 def render_item(root, item_id, scratch, measurements, target):
     files = {}
     for label, (i, tp) in measurements.items():
-        src = scratch / f'{label}.wav'
+        x = np.load(scratch / f'{label}.npy', allow_pickle=False)
         rel = f'audio/{item_id}_{label}.wav'
         dst = root / rel
         gain = target - i
@@ -96,9 +110,9 @@ def render_item(root, item_id, scratch, measurements, target):
         for _ in range(2):
             if gain + tp > -0.1:
                 raise ValueError(f'{item_id}/{label}: insufficient true peak headroom')
-            ffmpeg(['-y', '-v', 'error', '-i', str(src), '-af', f'volume={gain:.6f}dB',
-                    '-map_metadata', '-1', '-c:a', 'pcm_s24le', str(dst)])
-            actual, _peak = levels(dst)
+            write_pcm24(dst, x * 10 ** (gain / 20))
+            encoded, _ = arena.decode_pcm(dst)
+            actual = loudness(encoded, dst)
             if abs(actual - target) <= 0.050001:
                 break
             gain += target - actual
@@ -124,7 +138,7 @@ def build_pack(manifest, out, count=3, sides=None, target=-20., seed=None):
         indexes = {s: arena.index_side(plan['sides'][s], s, plan['release']) for s in names}
         for n in sorted(set.intersection(*(set(idx) for idx in indexes.values()))):
             variants = {s: idx[n] for s, idx in indexes.items()}
-            duration = min(F.ffprobe_audio(str(p))['dur'] for p in variants.values())
+            duration = min(duration_seconds(p) for p in variants.values())
             if duration >= SECONDS:
                 ref = next((s for s in names if s in plan['masters']), names[0])
                 eligible.append((plan['release'], n, variants, variants[ref], duration))
