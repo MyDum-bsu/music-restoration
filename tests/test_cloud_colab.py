@@ -699,7 +699,11 @@ def test_cli_gpu_arm_reaches_arena(tmp_path, monkeypatch):
         cfg.out_dir.mkdir()
         pipeline.wav_to_flac(cfg.input_path / '01.wav', cfg.out_dir / '01.flac')
 
-    # Run real CPU processing and Arena measurement, not a manifest-only mock.
+    # Exercise the CPU cascade, decode-back QC and Arena with real FLAC files.
+    # Use the worker's ffmpeg encoder at the CPU file boundary: the separate
+    # `flac` CLI used by restore_safe is not required by this routing test.
+    monkeypatch.setattr(pipeline.restore_safe, '_encode_to',
+                        lambda pcm, sr, dest: write_flac24(dest, pcm, sr))
     monkeypatch.setattr(pipeline.colab_runner, 'run_colab_job', offline_gpu)
     monkeypatch.setattr(pipeline.drive, 'push_album', lambda *a, **kw: None)
     monkeypatch.setattr(pipeline, 'blind_pack', lambda *args: None)
