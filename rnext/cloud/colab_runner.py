@@ -1,12 +1,13 @@
 """Cloud GPU orchestration over ``colab`` CLI.
 
 Design guarantees:
-  - Strict ``dry_run`` mode: validates inputs and prints exact planned steps
+  - Strict ``dry_run`` mode: validates inputs and prints planned steps
+    (large stem transfers expand to bounded parts at execution time)
     without starting a Colab VM or spending Compute Units.
   - Hard auto-stop guarantee: ``run_colab_job`` stops the VM in a ``finally``
     block (checking ``colab stop`` exit code) and verifies via
-    ``colab --auth <auth> sessions`` that neither our session nor any unlabelled
-    (``?``) active VM remains running. Never returns 0 if teardown is unconfirmed.
+    ``colab --auth <auth> sessions`` that the VM is gone. For stem jobs the
+    server must report zero sessions, not just absence of our own endpoint.
   - Never deletes prior run artifacts in ``out_dir``: refuses to overwrite
     existing output audio or ``worker_report.json`` so previous results are safe.
   - Uploads ``rnext/features.py`` to ``/content/rnext_features.py`` so the GPU
@@ -32,7 +33,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rnext.cloud.colab_worker import VALID_TASKS, render_worker_script
+from zipfile import ZipFile
+
+from rnext import features as F
+from rnext.cloud.colab_worker import (
+    PACK_NAME, STEM_TASKS, TRANSFER_BYTES, VALID_TASKS, join_transfer, render_worker_script, split_transfer,
+)
 from rnext.cloud.drive import DriveTransferResult, build_remote_uri, upload_path
 from rnext.cloud.metrics import (
     build_manifest,
@@ -55,7 +61,7 @@ class ColabError(RuntimeError):
 
 @dataclass(frozen=True)
 class ColabJobConfig:
-    """Configuration for a single cloud GPU audio restoration job."""
+    """One track, or a flat directory of album tracks for a stem task."""
 
     input_path: Path
     out_dir: Path
@@ -99,7 +105,8 @@ class ColabJobPlan:
     auth: str
     session: str
     input_path: str
-    output_filename: str
+    output_filename: str | None
+    tracks: tuple[tuple[Path, str], ...]
     out_dir: str
     worker_script_path: str
     session_state_path: str
@@ -116,6 +123,7 @@ class ColabJobPlan:
             "session": self.session,
             "input_name": Path(self.input_path).name,
             "output_filename": self.output_filename,
+            "tracks": [{"input": p.name, "output": name} for p, name in self.tracks],
             "out_dir": self.out_dir,
             "keep_session": self.keep_session,
             "drive_subpath": self.drive_subpath,
@@ -196,12 +204,25 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
         raise ColabError(f"timeout_s must be >= 0, got {config.timeout_s}")
 
     input_path = Path(config.input_path).expanduser().resolve()
-    if not input_path.is_file():
-        raise ColabError(f"input audio file not found: {input_path}")
-    if input_path.suffix.lower() not in SUPPORTED_AUDIO_EXT:
-        raise ColabError(
-            f"unsupported audio extension {input_path.suffix!r}; expected one of {sorted(SUPPORTED_AUDIO_EXT)}"
-        )
+    stem_job = config.task in STEM_TASKS
+    if stem_job and config.keep_session:
+        raise ColabError('stem restoration requires verified teardown')
+    if input_path.is_dir() and stem_job:
+        inputs = sorted(p for p in input_path.iterdir() if p.suffix.lower() in SUPPORTED_AUDIO_EXT)
+        if not inputs:
+            raise ColabError(f'empty audio album: {input_path}')
+        tracks = tuple((p, p.with_suffix('.flac').name) for p in inputs)
+        if len({name.casefold() for _, name in tracks}) != len(tracks):
+            raise ColabError('conflicting album output names')
+        output_filename = None
+    else:
+        output_filename = f'{input_path.stem}_{config.task}.flac'
+        tracks = ((input_path, output_filename),)
+    for path, _ in tracks:
+        if not path.is_file() or path.is_symlink():
+            raise ColabError(f'input audio file not found or unsafe: {path}')
+        if path.suffix.lower() not in SUPPORTED_AUDIO_EXT:
+            raise ColabError(f'unsupported audio extension: {path.suffix!r}')
 
     if config.drive_subpath:
         build_remote_uri(config.drive_subpath, remote_base=config.drive_remote_base)
@@ -212,7 +233,6 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
     session = _sanitize_session_name(
         config.session or f"mr-{config.task[:6]}-{ts}-{run_nonce[:6]}"
     )
-    output_filename = f"{input_path.stem}_{config.task}.wav"
     worker_script_path = out_dir / f"_mr_colab_worker_{config.task}.py"
     # Store Colab CLI session state (which contains VM access tokens) OUTSIDE
     # out_dir in a per-run private directory so Drive sync never touches it and
@@ -243,8 +263,10 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
             cmd=[*base, "upload", "-s", session, str(features_path), "/content/rnext_features.py"],
         ),
         ColabPlanStep(
-            stage="upload_input",
-            cmd=[*base, "upload", "-s", session, str(input_path), f"/content/{input_path.name}"],
+            stage="upload_album" if stem_job else "upload_input",
+            cmd=[*base, "upload", "-s", session,
+                 str(session_state_path.parent / 'transfer' / PACK_NAME if stem_job else input_path),
+                 f"/content/{PACK_NAME if stem_job else input_path.name}"],
         ),
         ColabPlanStep(
             stage="exec_worker",
@@ -259,29 +281,14 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
                 str(config.timeout_s),
             ],
         ),
-        ColabPlanStep(
-            stage="download_audio",
-            cmd=[
-                *base,
-                "download",
-                "-s",
-                session,
-                f"/content/mr_out/{output_filename}",
-                str(out_dir / output_filename),
-            ],
-        ),
-        ColabPlanStep(
-            stage="download_report",
-            cmd=[
-                *base,
-                "download",
-                "-s",
-                session,
-                "/content/mr_out/worker_report.json",
-                str(out_dir / "worker_report.json"),
-            ],
-        ),
     ]
+    download = [*base, 'download', '-s', session]
+    audio = [ColabPlanStep('download_audio', [*download, f'/content/mr_out/{name}', str(out_dir / name)])
+             for _, name in tracks]
+    report = ColabPlanStep('download_report', [*download, '/content/mr_out/worker_report.json',
+                                               str(out_dir / 'worker_report.json')])
+    # Stem reports describe the size (and thus number of parts) of each FLAC.
+    steps.extend([report, *audio] if stem_job else [*audio, report])
     if not config.keep_session:
         steps.append(
             ColabPlanStep(
@@ -300,6 +307,7 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
         session=session,
         input_path=str(input_path),
         output_filename=output_filename,
+        tracks=tracks,
         out_dir=str(out_dir),
         worker_script_path=str(worker_script_path),
         session_state_path=str(session_state_path),
@@ -332,7 +340,8 @@ def check_active_sessions(
     combined = ((getattr(proc, "stdout", "") or "") + "\n" + (getattr(proc, "stderr", "") or "")).strip()
     if int(proc.returncode) != 0:
         raise ColabError(f"colab sessions failed (exit {proc.returncode}): {combined[-400:]}")
-    no_active = "no active sessions" in combined.lower()
+    no_active = bool(re.fullmatch(r'(?:\[colab\]\s*)?No active sessions(?: found on server)?\.?',
+                                  (proc.stdout or '').strip(), re.IGNORECASE))
     return no_active, combined
 
 
@@ -342,7 +351,7 @@ def _read_allocated_endpoint(session_config: Path, session: str) -> str | None:
         return None
     try:
         data = json.loads(session_config.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
     if not isinstance(data, dict):
         return None
@@ -442,6 +451,108 @@ def _validate_worker_report(
         )
 
 
+def _pack_album(pack_path, tracks):
+    """Only ship the explicit audio set and Python DSP sources used on the VM."""
+    package = _features_module_path().parent
+    with ZipFile(pack_path, 'x') as pack:
+        for module in (package / '__init__.py', package / 'features.py', *sorted((package / 'dsp').glob('*.py'))):
+            pack.write(module, module.relative_to(package.parent))
+        for source, _ in tracks:
+            pack.write(source, 'audio/' + source.name)
+
+
+def _run_step(plan, step, runner):
+    proc = runner(step.cmd, capture_output=True, text=True)
+    if proc.returncode:
+        raise ColabError(
+            f"Colab stage '{step.stage}' failed (exit {proc.returncode}) for session {plan.session} "
+            f"(state --config {plan.session_state_path}): "
+            f"stderr={(proc.stderr or '')[-800:]!r} stdout={(proc.stdout or '')[-400:]!r}"
+        )
+
+
+def _download_track(plan, step, size, scratch, runner):
+    if type(size) is not int or size <= 0:
+        raise ColabError('invalid output_bytes in stem report')
+    if size <= TRANSFER_BYTES:
+        _run_step(plan, step, runner)
+        return
+    *base, remote, local = step.cmd
+    parts = []
+    for offset in range(0, size, TRANSFER_BYTES):
+        suffix = f'.part{offset // TRANSFER_BYTES:06d}'
+        part = scratch / (Path(local).name + suffix)
+        _run_step(plan, ColabPlanStep(step.stage, [*base, remote + suffix, str(part)]), runner)
+        if part.stat().st_size != min(TRANSFER_BYTES, size-offset):
+            raise ColabError(f'incomplete download: {part.name}')
+        parts.append(part)
+    join_transfer(parts, Path(local))
+
+
+def _read_report(path):
+    try:
+        report = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(report, dict):
+            raise ValueError('expected an object')
+        return report
+    except (OSError, ValueError) as exc:
+        raise ColabError(f'missing or invalid worker_report.json: {path}') from exc
+
+
+def _stop_and_verify(plan, runner):
+    state = Path(plan.session_state_path)
+    check = dict(session_config=state, auth=plan.auth, colab_bin=plan.post_check_cmd[0], runner=runner)
+    stem_job = plan.task in STEM_TASKS
+    endpoint = None if stem_job else _read_allocated_endpoint(state, plan.session)
+    stop_ok = False
+    try:
+        stop = next(s for s in plan.steps if s.stage == 'stop_session')
+        stop_ok = runner(stop.cmd, capture_output=True, text=True).returncode == 0
+    finally:
+        # A stop timeout or nonzero exit must not bypass the server-side check.
+        if stem_job:
+            try:
+                clean, _ = check_active_sessions(**check)
+            except (OSError, ColabError, subprocess.SubprocessError) as exc:
+                raise ColabError(f'could not query sessions; inspect state --config {state}') from exc
+        else:
+            clean = ensure_session_stopped(plan.session, endpoint_id=endpoint, **check)
+        if not (stop_ok and clean):
+            raise ColabError(f'could not confirm Colab session {plan.session!r} stopped; '
+                             f'inspect state --config {state}')
+        shutil.rmtree(state.parent, ignore_errors=True)
+
+
+def _execute_plan(plan, pack_parts, transfer_dir, runner):
+    report = {}
+    sizes = {}
+    try:
+        # The first step is new. Even if it raises, a VM may have been allocated.
+        for step in plan.steps:
+            if step.always:
+                continue
+            if step.stage == 'upload_album':
+                for part in pack_parts:
+                    cmd = [*step.cmd[:-2], str(part), f'/content/{part.name}']
+                    _run_step(plan, ColabPlanStep(step.stage, cmd), runner)
+                    part.unlink()
+            elif plan.task in STEM_TASKS and step.stage == 'download_audio':
+                _download_track(plan, step, sizes.get(Path(step.cmd[-1]).name), transfer_dir, runner)
+            else:
+                _run_step(plan, step, runner)
+                if step.stage == 'download_report':
+                    report = _read_report(Path(step.cmd[-1]))
+                    if plan.task in STEM_TASKS:
+                        try:
+                            sizes = {r['output_name']: r['output_bytes'] for r in report['tracks'].values()}
+                        except (KeyError, AttributeError, TypeError) as exc:
+                            raise ColabError('invalid track table in stem report') from exc
+    finally:
+        if not plan.keep_session:
+            _stop_and_verify(plan, runner)
+    return report
+
+
 def run_colab_job(
     config: ColabJobConfig,
     *,
@@ -461,11 +572,19 @@ def run_colab_job(
     input_path = Path(plan.input_path)
     worker_script_path = Path(plan.worker_script_path)
     session_state_path = Path(plan.session_state_path)
-    output_audio_path = out_dir / plan.output_filename
+    outputs = [out_dir / name for _, name in plan.tracks]
+    is_album = plan.output_filename is None
+    stem_job = plan.task in STEM_TASKS
+    # CLI state may need to survive a failed teardown. Keep bulky transfer
+    # scratch separate so it can always be discarded without losing tokens.
+    transfer_dir = session_state_path.parent / 'transfer'
+    pack_path = transfer_dir / PACK_NAME
+    pack_parts = []
     worker_report_path = out_dir / "worker_report.json"
     manifest_path = out_dir / "manifest.json"
     out_lock_path = out_dir / ".mr_colab_run.lock"
     lock_acquired = False
+    attempted = False
 
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -473,112 +592,64 @@ def run_colab_job(
         # hold it through manifest write & Drive upload so concurrent jobs cannot race.
         try:
             with out_lock_path.open("x", encoding="utf-8") as fh:
+                lock_acquired = True
                 fh.write(f"{plan.session}\n")
-            lock_acquired = True
         except FileExistsError as exc:
-            shutil.rmtree(session_state_path.parent, ignore_errors=True)
             raise ColabError(
                 f"out_dir is already locked by another active run: {out_dir} (use a fresh --out-dir per run)"
             ) from exc
 
-        try:
-            # Refuse to overwrite any prior run artifact instead of deleting or clobbering it.
-            for existing in (
-                output_audio_path,
-                worker_report_path,
-                manifest_path,
-                worker_script_path,
-            ):
-                if existing.exists():
-                    raise ColabError(
-                        f"refusing to overwrite existing output artifact: {existing} (use a fresh --out-dir per run)"
-                    )
-
-            metrics_before = measure_audio_file(input_path)
-            input_digest = metrics_before["sha256"]
-
-            worker_source = render_worker_script(
-                task=plan.task,
-                input_filename=input_path.name,
-                output_filename=plan.output_filename,
-                extra_options=config.extra_options,
-            )
-            with worker_script_path.open("x", encoding="utf-8") as fh:
-                fh.write(worker_source)
-        except Exception:
-            shutil.rmtree(session_state_path.parent, ignore_errors=True)
-            raise
-
-        normal_steps = [s for s in plan.steps if not s.always]
-        always_steps = [s for s in plan.steps if s.always]
-        session_created = False
-        allocated_endpoint: str | None = None
-        stop_step_ok = True
-        sessions_clean: bool | None = None
-
-        try:
-            for step in normal_steps:
-                proc = runner(step.cmd, capture_output=True, text=True)
-                rc = int(proc.returncode)
-                if step.stage == "create_session":
-                    # colab new may persist session state before failing later in setup;
-                    # always inspect the isolated state file regardless of exit code.
-                    allocated_endpoint = _read_allocated_endpoint(session_state_path, plan.session)
-                    if rc == 0 or allocated_endpoint is not None or session_state_path.is_file():
-                        session_created = True
-                if rc != 0:
-                    stderr_s = (getattr(proc, "stderr", "") or "").strip()
-                    stdout_s = (getattr(proc, "stdout", "") or "").strip()
-                    detail = f"stderr={stderr_s[-800:]!r} stdout={stdout_s[-400:]!r}"
-                    raise ColabError(
-                        f"Colab stage '{step.stage}' failed (exit {rc}) for session {plan.session} "
-                        f"(state --config {session_state_path}): {detail}"
-                    )
-        finally:
-            if session_created:
-                for step in always_steps:
-                    stop_proc = runner(step.cmd, capture_output=True, text=True)
-                    if int(stop_proc.returncode) != 0:
-                        stop_step_ok = False
-            if not plan.keep_session:
-                verified_stopped = ensure_session_stopped(
-                    plan.session,
-                    endpoint_id=allocated_endpoint,
-                    session_config=session_state_path,
-                    auth=plan.auth,
-                    colab_bin=config.colab_bin,
-                    runner=runner,
+        for existing in (*outputs, worker_report_path, manifest_path, worker_script_path):
+            if existing.exists() or existing.is_symlink():
+                raise ColabError(
+                    f'refusing to overwrite existing output artifact: {existing} (use a fresh --out-dir per run)'
                 )
-                sessions_clean = stop_step_ok and verified_stopped
-            # Only delete the private session state dir once VM teardown is positively confirmed.
-            if not plan.keep_session and sessions_clean is True:
-                shutil.rmtree(session_state_path.parent, ignore_errors=True)
 
-        if not plan.keep_session and sessions_clean is not True:
-            raise ColabError(
-                f"could not confirm Colab session {plan.session!r} stopped; "
-                f"verify immediately with `colab --config {session_state_path} --auth {plan.auth} sessions`"
-            )
-
-        if not output_audio_path.is_file():
-            raise ColabError(f"Colab job finished without expected output artifact: {output_audio_path}")
-        if not worker_report_path.is_file():
-            raise ColabError(f"Colab job finished without required worker_report.json: {worker_report_path}")
-
-        try:
-            colab_meta = json.loads(worker_report_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            raise ColabError(f"worker_report.json is not valid JSON: {worker_report_path}") from exc
-
-        output_digest = sha256_file(output_audio_path)
-        _validate_worker_report(
-            colab_meta,
-            expected_task=plan.task,
-            input_sha256=input_digest,
-            output_sha256=output_digest,
+        if is_album:
+            metrics_before = None
+            digests = {p.name: sha256_file(p) for p, _ in plan.tracks}
+        else:
+            metrics_before = measure_audio_file(input_path)
+            digests = {input_path.name: metrics_before['sha256']}
+        if stem_job:
+            transfer_dir.mkdir()
+            _pack_album(pack_path, plan.tracks)
+            pack_parts = split_transfer(pack_path, TRANSFER_BYTES)
+        worker_source = render_worker_script(
+            task=plan.task,
+            tracks=[(p.name, name) for p, name in plan.tracks],
+            pack_parts=[p.name for p in pack_parts],
+            extra_options=config.extra_options,
         )
+        with worker_script_path.open('x', encoding='utf-8') as fh:
+            fh.write(worker_source)
 
-        metrics_after = measure_audio_file(output_audio_path)
+        attempted = True
+        colab_meta = _execute_plan(plan, pack_parts, transfer_dir, runner)
+        sessions_clean = None if plan.keep_session else True
+
+        for output in outputs:
+            if not output.is_file():
+                raise ColabError(f'Colab job finished without expected output artifact: {output}')
+
+        rows = colab_meta.get('tracks', {})
+        if stem_job and (not isinstance(rows, dict) or set(rows) != set(digests)):
+            raise ColabError('worker report track list does not match album')
+        for (source, name), output in zip(plan.tracks, outputs):
+            meta = colab_meta
+            if stem_job:
+                row = rows[source.name]
+                if row.get('output_name') != name:
+                    raise ColabError('worker report output name mismatch')
+                meta = {**colab_meta, 'input_sha256': row.get('input_sha256'),
+                        'output_sha256': row.get('output_sha256')}
+            _validate_worker_report(meta, expected_task=plan.task, input_sha256=digests[source.name],
+                                    output_sha256=sha256_file(output))
+            with output.open('rb') as fh:
+                if fh.read(4) != b'fLaC' or F.ffprobe_audio(str(output))['bps'] != 24:
+                    raise ColabError(f'expected native 24-bit FLAC: {output}')
+
+        metrics_after = None if is_album else measure_audio_file(outputs[0])
 
         drive_uri: str | None = (
             build_remote_uri(config.drive_subpath, remote_base=config.drive_remote_base)
@@ -586,24 +657,22 @@ def run_colab_job(
             else None
         )
 
-        manifest = build_manifest(
-            task=plan.task,
-            gpu=plan.gpu,
-            session=plan.session,
-            input_path=input_path,
-            output_paths=[output_audio_path, worker_report_path],
-            metrics_before=metrics_before,
-            metrics_after=metrics_after,
-            colab_metadata=colab_meta,
-            drive_uri=drive_uri,
-        )
+        if is_album:
+            manifest = dict(task=plan.task, gpu=plan.gpu, session=plan.session, drive_uri=drive_uri,
+                            colab_metadata=colab_meta, sessions_clean_after=sessions_clean)
+        else:
+            manifest = build_manifest(
+                task=plan.task, gpu=plan.gpu, session=plan.session, input_path=input_path,
+                output_paths=[*outputs, worker_report_path], metrics_before=metrics_before,
+                metrics_after=metrics_after, colab_metadata=colab_meta, drive_uri=drive_uri,
+            )
         write_manifest(manifest_path, manifest)
 
         drive_transfers: list[DriveTransferResult] = []
         if config.drive_subpath:
             # Upload ONLY the explicit artifacts of this run (never arbitrary files in out_dir).
             base_sub = config.drive_subpath.rstrip("/")
-            for artifact in (output_audio_path, worker_report_path, manifest_path):
+            for artifact in (*outputs, worker_report_path, manifest_path):
                 drive_transfers.append(
                     upload_path(
                         artifact,
@@ -621,12 +690,13 @@ def run_colab_job(
             dry_run=False,
             plan=plan,
             returncode=0,
-            output_audio_path=str(output_audio_path),
+            output_audio_path=None if is_album else str(outputs[0]),
             manifest_path=str(manifest_path),
             manifest=manifest,
             sessions_clean_after=sessions_clean,
             drive_transfers=drive_transfers,
         )
     finally:
+        shutil.rmtree(transfer_dir if attempted else session_state_path.parent, ignore_errors=True)
         if lock_acquired and out_lock_path.exists():
             out_lock_path.unlink()

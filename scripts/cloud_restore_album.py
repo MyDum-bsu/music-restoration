@@ -6,6 +6,8 @@
 
 Exactly one intake: --gdrive-in ALBUM (or its full intake URI), --local-in DIR,
 --torrent FILE or --magnet URI. Use --album to override the output album ID.
+Add --gpu-stem [htdemucs_ft|bs_roformer] to run a second Arena candidate on
+one Colab GPU VM (requires authenticated colab CLI; consumes Compute Units).
 Supply numbered FLAC or 16/24-bit PCM WAV tracks (flat, or orig/ with optional
 masters/<alias>/). Editions must be time-aligned. Requires ffmpeg, ffprobe,
 flac, rclone and, only for BitTorrent, aria2c or transmission-cli. Existing
@@ -31,13 +33,14 @@ from scipy.signal import resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rnext import workspace
-from rnext.cloud import drive, torrent_intake
+from rnext.cloud import colab_runner, drive, torrent_intake
 from rnext.cloud.metrics import sha256_file
 from rnext.dsp import album_profiler
 from scripts import abx_pack, eval_vs_masters as arena, restore_safe
 
 
 CANDIDATE = 'ours_cpu_v3'
+GPU_CANDIDATE = 'ours_gpu_stem'
 
 
 def write_json(path, data):
@@ -95,7 +98,7 @@ def blind_pack(variants, numbers, out, scratch):
         # is necessary to measure, level-match and deliver the PCM excerpts.
         aliases = list(paths)
         rng.shuffle(aliases)
-        labels = dict(zip('ABCD', aliases))
+        labels = dict(zip('ABCDE', aliases))
         clips = {}
         for label, alias in labels.items():
             pcm, sr = arena.decode_pcm(paths[alias], start, seconds, stereo=True)
@@ -139,12 +142,15 @@ def blind_pack(variants, numbers, out, scratch):
     write_json(private / 'answer_key.json', answers)
 
 
-def process_album(run, album, scratch):
+def process_album(run, album, scratch, *, gpu_stem=None, runner=subprocess.run):
     from scripts import spectrum_report
 
     orig, restored = run / 'orig', run / 'restored'
     masters = {p.name: p for p in sorted((run / 'masters').glob('*'))}
-    if set(masters) & {'orig', 'original', 'restored', CANDIDATE} or any('=' in k for k in masters):
+    reserved = {'orig', 'original', 'restored', CANDIDATE}
+    if gpu_stem:
+        reserved.add(GPU_CANDIDATE)
+    if set(masters) & reserved or any('=' in k for k in masters):
         raise ValueError('reserved or ambiguous master alias')
     sides = {'orig': orig, **masters}
     indexes = {k: arena.index_side(v, k, album) for k, v in sides.items()}
@@ -174,6 +180,13 @@ def process_album(run, album, scratch):
     write_json(run / 'album_profile.json', {**profile, 'tracks': profiles})
 
     release = {'release': album, 'candidates': {CANDIDATE: 'restored'}}
+    if gpu_stem:
+        gpu_out = run / GPU_CANDIDATE
+        task = {'htdemucs_ft': 'demucs', 'bs_roformer': 'bs_roformer'}[gpu_stem]
+        colab_runner.run_colab_job(colab_runner.ColabJobConfig(
+            input_path=orig, out_dir=gpu_out, task=task, timeout_s=6 * 3600,
+        ), runner=runner)
+        release['candidates'][GPU_CANDIDATE] = gpu_out.name
     if masters:
         release.update(orig='orig', masters={k: str(p.relative_to(run)) for k, p in masters.items()})
     else:
@@ -195,6 +208,8 @@ def process_album(run, album, scratch):
     variants = {name: indexes[name] for name in list(masters)[:2]}
     variants['orig'] = indexes['orig']
     variants[CANDIDATE] = arena.index_side(restored, CANDIDATE, album)
+    if gpu_stem:
+        variants[GPU_CANDIDATE] = arena.index_side(gpu_out, GPU_CANDIDATE, album)
     blind_pack(variants, selected, run / 'abx', scratch)
     references = ', '.join(masters) or 'none (arena uses the original as its baseline)'
     (run / 'REPORT.md').write_text(
@@ -209,7 +224,7 @@ def process_album(run, album, scratch):
 
 
 def run_pipeline(kind, source, *, album=None, work_dir=None, remote_base=None,
-                 runner=subprocess.run, downloader=None):
+                 runner=subprocess.run, downloader=None, gpu_stem=None):
     """Intake, restore, evaluate, and verify one dated run; return its local path."""
     if not source:
         raise ValueError('empty intake source')
@@ -241,7 +256,10 @@ def run_pipeline(kind, source, *, album=None, work_dir=None, remote_base=None,
                 torrent_intake.stage_folder(Path(intake), run)
         else:
             torrent_intake.intake_album(source, run, kind=kind, downloader=downloader)
-        process_album(run, album, scratch)
+        if gpu_stem:
+            process_album(run, album, scratch, gpu_stem=gpu_stem, runner=runner)
+        else:
+            process_album(run, album, scratch)
     drive.push_album(run, remote_base=remote_base, dry_run=False, runner=runner)
     return run
 
@@ -253,12 +271,14 @@ def main(argv=None):
         group.add_argument('--' + flag)
     parser.add_argument('--album', help='single-component output album ID')
     parser.add_argument('--work-dir', type=Path, help='override MR_WORK_DIR')
+    parser.add_argument('--gpu-stem', nargs='?', const='htdemucs_ft', choices=('htdemucs_ft', 'bs_roformer'),
+                        help='add a Colab stem-aware Arena candidate (default model: htdemucs_ft)')
     args = parser.parse_args(argv)
     kind, source = next((key, value) for key, value in [('gdrive', args.gdrive_in),
                         ('torrent', args.torrent), ('magnet', args.magnet), ('local', args.local_in)]
                         if value is not None)
     try:
-        run = run_pipeline(kind, source, album=args.album, work_dir=args.work_dir)
+        run = run_pipeline(kind, source, album=args.album, work_dir=args.work_dir, gpu_stem=args.gpu_stem)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, arena.EvalError) as exc:
         parser.exit(1, f'cloud_restore_album: {exc}\n')
     print(f'Verified {run} -> {drive.build_remote_uri("runs/" + run.name)}')
