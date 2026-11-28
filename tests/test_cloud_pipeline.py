@@ -272,8 +272,77 @@ def tone(path, hz):
         f.writeframes(np.rint(1000 * np.sin(t * 2 * np.pi * hz)).astype('<i2').tobytes())
 
 
+@pytest.mark.parametrize('codec', ['pcm_s16le', 'pcm_s24le', 'pcm_f32le'])
+def test_wav_to_flac_codec_boundary(tmp_path, monkeypatch, codec):
+    source, dest = tmp_path / '01 tone.wav', tmp_path / '01 tone.flac'
+    run = MagicMock(return_value=SimpleNamespace(stdout=codec + '\n'))
+    monkeypatch.setattr(subprocess, 'run', run)
+    if codec == 'pcm_f32le':
+        with pytest.raises(ValueError, match='expected PCM16/24 WAV'):
+            pipeline.wav_to_flac(source, dest)
+        run.assert_called_once()
+    else:
+        pipeline.wav_to_flac(source, dest)
+        probe, encode = run.call_args_list
+        assert probe.args[0][0] == 'ffprobe' and probe.args[0][-1] == str(source)
+        assert encode.args[0][0] == 'ffmpeg' and encode.args[0][-3:] == ['-c:a', 'flac', str(dest)]
+        assert encode.args[0][encode.args[0].index('-i') + 1] == str(source)
+        assert probe.kwargs['check'] and encode.kwargs['check']
+
+
+class PcmTestCodec:
+    """Lossless in-process stand-in for the worker's FLAC I/O, not its DSP.
+
+    Files at the FLAC boundary contain NumPy PCM arrays in this test. This
+    makes the delivered bytes reopenable after the simulated Drive transfer
+    without a host codec or a path-to-samples registry.
+    """
+
+    @staticmethod
+    def encode(pcm, sr, dest, bits=24):
+        scale = 2 ** (bits - 1)
+        samples = np.rint(pcm * scale)
+        assert samples.min() >= -scale and samples.max() < scale
+        with Path(dest).open('wb') as stream:
+            np.savez_compressed(stream, pcm=samples.astype(np.int32), sr=sr, bits=bits)
+
+    def from_wav(self, src, dest):
+        pcm, sr = pipeline.arena.decode_pcm(src)
+        with wave.open(str(src), 'rb') as stream:
+            self.encode(pcm, sr, dest, bits=8 * stream.getsampwidth())
+
+    @staticmethod
+    def probe(path):
+        with np.load(path, allow_pickle=False) as data:
+            sr = int(data['sr'])
+            frames, channels = data['pcm'].shape
+            return dict(sr=sr, ch=channels, dur=frames / sr, bps=int(data['bits']))
+
+    @staticmethod
+    def decode(path, start_s=None, dur_s=None, *, channels=2, strict=False):
+        with np.load(path, allow_pickle=False) as data:
+            sr = int(data['sr'])
+            pcm = data['pcm'].astype(np.float32) / 2 ** (int(data['bits']) - 1)
+        first = round((start_s or 0) * sr)
+        pcm = pcm[first:None if dur_s is None else first + round(dur_s * sr)]
+        if channels == 2 and pcm.shape[1] == 1:
+            pcm = np.repeat(pcm * np.sqrt(.5), 2, axis=1)
+        return pcm.astype(np.float32), sr
+
+
+@pytest.fixture
+def pcm_codec(tmp_path, monkeypatch):
+    codec = PcmTestCodec()
+    monkeypatch.setenv('PATH', str(tmp_path / 'no-external-tools'))
+    monkeypatch.setattr(pipeline, 'wav_to_flac', codec.from_wav)
+    monkeypatch.setattr(pipeline.restore_safe, '_encode_to', codec.encode)
+    monkeypatch.setattr(pipeline.restore_safe.F, 'decode_f32', codec.decode)
+    monkeypatch.setattr(pipeline.restore_safe.F, 'ffprobe_audio', codec.probe)
+    return codec
+
+
 @pytest.mark.parametrize('masters', [(), ('master A', 'master B')])
-def test_real_audio_through_verified_push(tmp_path, remote, monkeypatch, masters):
+def test_real_audio_through_verified_push(tmp_path, remote, pcm_codec, monkeypatch, masters):
     src = remote.root / 'intake/Test Album'
     original = src / 'orig/01 tone.wav'
     tone(original, 440)
@@ -291,6 +360,8 @@ def test_real_audio_through_verified_push(tmp_path, remote, monkeypatch, masters
     uploaded = remote.root / 'runs' / run.name
     assert uploaded.joinpath('orig', original.name).read_bytes() == original.read_bytes()
     assert (uploaded / 'restored/01 tone.flac').is_file()
+    delivered, rate = pcm_codec.decode(uploaded / 'restored/01 tone.flac', channels=None)
+    assert rate == 12000 and delivered.shape == (4 * rate, 1) and np.any(delivered)
     profile = json.loads((uploaded / 'album_profile.json').read_text())
     assert set(profile['tracks']) == {original.name} and 'classification' in profile
     row, = json.loads((uploaded / 'restored/report.json').read_text())
@@ -308,6 +379,10 @@ def test_real_audio_through_verified_push(tmp_path, remote, monkeypatch, masters
     assert set(key['labels'].values()) == {'orig', 'ours_cpu_v3', *masters}
     assert key['X'] in ('A', 'B')
     assert len({(public / f).stat().st_size for f in item['files'].values()}) == 1
+    for f in item['files'].values():
+        audio, sr = pipeline.arena.decode_pcm(public / f)
+        assert sr == 48000 and audio.shape == (4 * sr, 2)
+        assert pipeline.abx_pack.loudness(audio, f) == pytest.approx(item['matched_lufs'], abs=.05)
     assert (public / item['files']['X']).read_bytes() == (public / item['files'][key['X']]).read_bytes()
     assert not (public / 'answer_key.json').exists() and 'labels' not in item
     assert 'listening preference' in (uploaded / 'REPORT.md').read_text()

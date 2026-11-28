@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import random
@@ -25,12 +26,15 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
+import numpy as np
+from scipy.signal import resample_poly
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rnext import workspace
 from rnext.cloud import drive, torrent_intake
 from rnext.cloud.metrics import sha256_file
 from rnext.dsp import album_profiler
-from scripts import abx_pack, eval_vs_masters as arena, listen_pack, restore_safe
+from scripts import abx_pack, eval_vs_masters as arena, restore_safe
 
 
 CANDIDATE = 'ours_cpu_v3'
@@ -39,6 +43,17 @@ CANDIDATE = 'ours_cpu_v3'
 def write_json(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + '\n',
                     encoding='utf-8')
+
+
+def wav_to_flac(source, dest):
+    """Encode PCM16/24 WAV as FLAC without changing its samples."""
+    codec = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a:0',
+                            '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', str(source)],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    if codec not in ('pcm_s16le', 'pcm_s24le'):
+        raise ValueError(f'expected PCM16/24 WAV, found {codec}: {source}')
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', str(source),
+                    '-map', '0:a:0', '-c:a', 'flac', str(dest)], check=True)
 
 
 def cascade_input(orig, scratch):
@@ -54,13 +69,7 @@ def cascade_input(orig, scratch):
         if p.suffix.lower() == '.flac':
             os.link(p, out)
         else:
-            codec = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'a:0',
-                                    '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', str(p)],
-                                   capture_output=True, text=True, check=True).stdout.strip()
-            if codec not in ('pcm_s16le', 'pcm_s24le'):
-                raise ValueError(f'expected PCM16/24 WAV, found {codec}: {p}')
-            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', str(p),
-                            '-map', '0:a:0', '-c:a', 'flac', str(out)], check=True)
+            wav_to_flac(p, out)
     return scratch
 
 
@@ -82,34 +91,48 @@ def blind_pack(variants, numbers, out, scratch):
         seconds = min(duration, abx_pack.SECONDS)
         ref = next(iter(paths.values()))
         start = abx_pack.climax(ref, duration) if duration >= abx_pack.SECONDS else 0
-        excerpts = {}
-        for i, (alias, p) in enumerate(paths.items()):
-            clip = scratch / f'{item_id}-{i}.wav'
-            # Standardize channel layout, rate and tags *before* blind labeling.
-            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-ss', str(start),
-                            '-i', str(p), '-t', str(seconds), '-map', '0:a:0', '-map_metadata', '-1',
-                            '-ac', '2', '-ar', '48000', '-c:a', 'pcm_f32le', str(clip)], check=True)
-            excerpts[alias] = clip
-        target = listen_pack.common_lufs(excerpts, target)
-        trials.append((item_id, n, start, excerpts))
+        # Decode once per side; no subprocess transcoding or intermediate FLAC
+        # is necessary to measure, level-match and deliver the PCM excerpts.
+        aliases = list(paths)
+        rng.shuffle(aliases)
+        labels = dict(zip('ABCD', aliases))
+        clips = {}
+        for label, alias in labels.items():
+            pcm, sr = arena.decode_pcm(paths[alias], start, seconds, stereo=True)
+            if not pcm.size or abs(len(pcm) - round(seconds * sr)) > 2:
+                raise ValueError(f'{paths[alias]}: incomplete listening excerpt')
+            if sr != abx_pack.RATE:
+                divisor = math.gcd(sr, abx_pack.RATE)
+                pcm = resample_poly(pcm, abx_pack.RATE // divisor, sr // divisor, axis=0)
+            clips[label] = pcm
+        frames = min(map(len, clips.values()))
+        levels = {}
+        for label, pcm in clips.items():
+            pcm = pcm[:frames]
+            clip = scratch / f'{item_id}-{label}.npy'
+            np.save(clip, pcm, allow_pickle=False)
+            level = abx_pack.loudness(pcm, paths[labels[label]])
+            peak = abx_pack.true_peak_dbfs(pcm, abx_pack.RATE)
+            target = min(target, level - peak - 1.1)
+            levels[label] = clip, level
+        trials.append((item_id, n, start, labels, levels))
 
     items, answers = [], {}
-    for item_id, n, start, excerpts in trials:
-        item = listen_pack.build_item(item_id, excerpts, scratch, target, rng)
-        # Compressed sizes would reveal X without listening. Deliver tag-free
-        # PCM24 of exactly the same length, including for short singles.
-        clips = {label: arena.decode_pcm(scratch / Path(info['file']).name)[0]
-                 for label, info in item['files'].items()}
-        frames = min(map(len, clips.values()))
+    for item_id, n, start, labels, levels in trials:
         files = {}
-        for label, pcm in clips.items():
+        for label, (clip, level) in levels.items():
             files[label] = f'audio/{item_id}_{label}.wav'
-            abx_pack.write_pcm24(out / files[label], pcm[:frames])
+            path = out / files[label]
+            pcm = np.load(clip, allow_pickle=False)
+            abx_pack.write_pcm24(path, pcm * 10 ** ((target - level) / 20))
+            decoded, _ = arena.decode_pcm(path)
+            if abs(abx_pack.loudness(decoded, path) - target) > .05:
+                raise ValueError(f'{item_id}/{label}: delivered excerpt missed its LUFS target')
         answer = rng.choice(['A', 'B'])
         files['X'] = f'audio/{item_id}_X.wav'
         shutil.copyfile(out / files[answer], out / files['X'])
-        items.append({'id': item_id, 'files': files, 'matched_lufs': item['matched_lufs']})
-        answers[item_id] = {'track': n, 'start_s': start, 'labels': item['labels'], 'X': answer}
+        items.append({'id': item_id, 'files': files, 'matched_lufs': target})
+        answers[item_id] = {'track': n, 'start_s': start, 'labels': labels, 'X': answer}
     write_json(out / 'pack.json', {'items': items})
     private = out.parent / 'private'
     private.mkdir()
