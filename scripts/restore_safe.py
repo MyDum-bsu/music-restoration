@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
@@ -410,8 +411,63 @@ def _restore_album_track(source, *, out, **options):
         return {"source": str(source), "status": "error", "error": str(exc)}
 
 
+def _prepare_cascade_file(source, *, scratch, recipe):
+    from rnext.dsp.cascade_v3 import prepare_track
+
+    info, digest, x, sr = _read_source(source)
+    y, row = prepare_track(source.name, x, sr, recipe, bits=info['bps'] or 24)
+    # Keep the album barrier on disk: workers return metrics, not whole tracks.
+    np.save(scratch / (source.name + '.npy'), y, allow_pickle=False)
+    row.update(source=str(source.resolve()), source_format=info, source_sha256=digest)
+    return row
+
+
+def _process_album_cascade(files, out, recipe, workers):
+    from rnext.dsp.cascade_v3 import album_plan, finish_track, verify_output
+
+    recipe.check_tracks(p.name for p in files)
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        scratch = Path(tmp)
+        job = partial(_prepare_cascade_file, scratch=scratch, recipe=recipe)
+        rows = dict(zip((p.name for p in files), _map_tracks(job, files, workers)))
+        plan = album_plan(rows, recipe)
+        for source in files:
+            row = rows[source.name]
+            sr = row['source_format']['sr']
+            spool = scratch / (source.name + '.npy')
+            pre_gain = np.load(spool, mmap_mode='r', allow_pickle=False)
+            y = finish_track(pre_gain, sr, row, plan)
+            del pre_gain
+            spool.unlink()
+            staged = scratch / source.name
+            if row['mode'] == 'clean_passthrough' and plan['album_gain_db'] == 0.:
+                shutil.copyfile(source, staged)
+                row['status'] = 'kept_original'
+            else:
+                _encode_to(y, sr, staged)
+                row['status'] = 'processed_candidate'
+            decoded, rate = F.decode_f32(str(staged), strict=True, channels=None)
+            decoded = decoded.astype(np.float64)
+            if rate != sr or decoded.shape != y.shape or np.max(abs(decoded-y)) > 2./8388608:
+                raise ValueError(f'{source.name}: encoded waveform differs from accepted candidate')
+            row['delivery_qc'] = verify_output(decoded, rate, row, plan['ceiling_dbtp'])
+            row.update(album_headroom=plan, output=str((out/source.name).resolve()),
+                       output_sha256=_sha256(staged), cascade_version=3)
+            if _sha256(source) != row['source_sha256']:
+                raise ValueError(f'{source.name}: source hash changed during processing')
+        # Do not publish any track until the whole release passes decode-back QC.
+        (scratch / 'recipe.json').write_text(recipe.to_json() + '\n', encoding='utf-8')
+        result = []
+        for source in files:
+            os.replace(scratch / source.name, out / source.name)
+            _append_report(out, result, source, rows[source.name])
+        os.replace(scratch / 'recipe.json', out / 'recipe.json')
+        return result
+
+
 def restore_album(src, out, *, mode="auto", clip_threshold=None, loudness_target=None,
-                  declip_engine="aspade_v2", album_headroom=False, workers: int | None = None):
+                  declip_engine="aspade_v2", album_headroom=False, workers: int | None = None,
+                  cascade_v3=False, recipe=None):
     """Restore one FLAC or a directory of tracks; return rows in filename order."""
     if workers is None:
         workers = min(8, os.cpu_count() or 1)
@@ -421,6 +477,24 @@ def restore_album(src, out, *, mode="auto", clip_threshold=None, loudness_target
     files = [src] if src.is_file() else sorted(src.glob("*.flac"))
     if not files or any(p.suffix.lower() != ".flac" for p in files):
         raise ValueError("provide a FLAC file or a directory containing FLAC tracks")
+    if cascade_v3:
+        from rnext.dsp.cascade_v3 import Recipe
+
+        if mode != 'auto' or album_headroom or clip_threshold is not None or loudness_target is not None:
+            raise ValueError('--cascade-v3 uses recipe settings, not legacy processing options')
+        if recipe is None:
+            recipe = Recipe(declip_engine=declip_engine)
+        else:
+            if declip_engine != 'aspade_v2':
+                raise ValueError('choose declip_engine in the recipe, not on the command line')
+            try:
+                recipe = Recipe.from_json(Path(recipe).read_text(encoding='utf-8'))
+            except OSError as exc:
+                raise ValueError(f'cannot read recipe: {exc}') from exc
+    elif recipe is not None:
+        raise ValueError('--recipe requires --cascade-v3')
+    elif declip_engine not in DECLIP_ENGINES:
+        raise ValueError(f'unknown legacy declip engine: {declip_engine}')
     if album_headroom:
         if mode != "declip":
             raise ValueError("--album-headroom requires --mode declip")
@@ -435,6 +509,8 @@ def restore_album(src, out, *, mode="auto", clip_threshold=None, loudness_target
     if any(out.iterdir()):
         raise ValueError("output must be an empty directory")
 
+    if cascade_v3:
+        return _process_album_cascade(files, out, recipe, workers)
     if album_headroom:
         return _process_album_declip(files, out, clip_threshold=clip_threshold,
                                      declip_engine=declip_engine, workers=workers)
@@ -468,7 +544,10 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--mode", choices=("auto", "dynamics", "declip"), default="auto")
-    ap.add_argument("--declip-engine", choices=DECLIP_ENGINES, default="aspade_v2",
+    ap.add_argument("--cascade-v3", action="store_true",
+                    help="profile, declip, expand and anchor under one album TP ceiling")
+    ap.add_argument("--recipe", metavar="PATH.json", help="v3 album recipe with optional overrides keyed by filename")
+    ap.add_argument("--declip-engine", choices=(*DECLIP_ENGINES, 'sspew'), default="aspade_v2",
                     help="hard-declipping engine (default: %(default)s)")
     ap.add_argument("--workers", type=int, help="parallel tracks (default: CPU count capped at 8)")
     ap.add_argument("--album-headroom", action="store_true",
