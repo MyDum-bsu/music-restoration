@@ -1,9 +1,8 @@
 # music-restoration
 
 Agent skills and CLI tools for sourcing, measuring, restoring and delivering a
-music library. The preferred runner diagnoses supported hard clipping, chooses
-a defect-specific repair or conservative dynamics candidate, and keeps the
-original when processing is unsupported or fails its checks.
+music library. The v3 album tuner compares defect-specific repairs and dynamics
+settings against a headroom-only control before rendering a full album.
 
 ## See the processing
 
@@ -19,12 +18,26 @@ The animation flips between the original and processed spectrograms:
 Both spectrograms use the same color scale. This is a saved dynamics-processing
 example; the current safe runner evaluates each track and may retain its source.
 
-## Current workflow
+## v3 cloud workflow
 
-**Version 2.2 changes the recommended workflow.** Use `restore_safe.py` for new
-automatic runs. `restore_per_track.py` remains a legacy comparison tool; its
-fixed crest target is not the default quality criterion. No unconditional HPF,
-loudness boost or learned EQ curve is applied by the safe path.
+Run on a cloud worker with authenticated `rclone`. Stage numbered FLACs from
+`gdrive:darkfactory-storage/music-restoration/intake/<album>` or a completed,
+authorized `.torrent` into a fresh `$RUN/orig/`; put independent, time-aligned
+editions under `$RUN/masters/<alias>/`. Then tune the album:
+
+```bash
+python3 scripts/agent_tune.py --src "$RUN/orig" --out "$RUN/tuned" --workers 2 --rounds 3
+```
+
+Inspect `tuned/tuning.json` (climax trials and rollbacks), `best_recipe.json`
+and the full 24-bit FLACs and encoded QC in `tuned/restored/`. Compare that
+candidate in the Multi-Master Arena, then make a level-matched Blind ABX pack.
+Share only anonymous listening files, not the answer key. Archive and verify
+the run on private Drive before clearing worker scratch. The
+**[v3 tuning playbook](skills/release-restore/references/tuning-playbook.md)**
+has the intake, Arena manifest, ABX and verified-upload commands for both routes.
+`cloud_restore_album.py` provides an untuned cloud baseline; `restore_safe.py`
+remains the conservative local alternative.
 
 ![Music restoration pipeline](docs/assets/restoration-pipeline.png)
 
@@ -69,7 +82,7 @@ Symlink installations receive the changed skill when the repository updates.
 Copy installations need `./install.sh --copy` again. Preserve locally edited
 skill copies before replacing them.
 
-## Restore and inspect
+## Local alternative: restore and inspect
 
 ```bash
 python3 scripts/audio_measure.py "album/"

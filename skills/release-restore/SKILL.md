@@ -1,13 +1,22 @@
 ---
 name: release-restore
-description: Restore musical tracks or albums from local files or discovered releases, with source provenance, conservative candidate selection, encoded QC, metadata and collection delivery.
+description: Restore releases on a cloud worker from Drive, torrent or local intake; tune album-adaptive recipes, verify encoded QC, compare masters and prepare blind ABX trials.
 ---
 
-# Restore a release
+# Restore a release (v3)
 
 Work from the music-restoration repository root. Read [quality.md](references/quality.md) when choosing or evaluating processing; read [sources.md](references/sources.md) when obtaining audio or replacing lossy sources.
 
-## Source and workspace
+## Preferred album workflow: worker → private Drive
+
+Follow the [v3 tuning playbook](references/tuning-playbook.md) for the runnable commands, from intake through verified archive. Work on the cloud worker; do not stage heavy masters on the laptop.
+
+1. Pull `intake/<album>` from `gdrive:` or complete an authorized `.torrent` download. Check edition, provenance, alignment and numbered track layout; preserve `orig/` and optional `masters/<alias>/`.
+2. Run `python3 scripts/agent_tune.py --src "$RUN/orig" --out "$RUN/tuned"` on FLAC tracks. Inspect the profile, preview trials and rollback history in `tuning.json`. Read `best_recipe.json` and confirm every full-length 24-bit FLAC passed decode-back QC in `tuned/restored/report.json`.
+3. Point the Multi-Master Arena manifest at `tuned/restored/`, not a preview or the default CPU cascade. Inspect matches, skips and reference distances. Generate the Blind ABX pack from those same sides. Give listeners only anonymous `abx/`; keep the answer key private.
+4. Upload to a new private Drive run and verify it before freeing scratch. Report engineering results separately from listening results. No listener means no preference verdict.
+
+## Local source and workspace
 
 Run `python3 scripts/doctor.py`. A failed tracker check affects network sourcing; use local inputs when their required decoder/encoder dependencies work. Resolve paths with `rnext.workspace`; inspect the mounted filesystem and free space before a batch. Use a dedicated experiment/output directory and reserve space for the largest decoded track and temporary output. Keep originals and provenance. Local music conventions and a task's explicit disk authorization override historic 40 GiB/flash assumptions.
 
@@ -15,9 +24,9 @@ For a name/link without local audio, search via tracker and the additional catal
 
 `python3 scripts/audio_measure.py "<source>"` gives diagnostic DR/LUFS/TP and spectral hints. A quiet or high-DR track can still contain damage. Prefer keeping it unchanged unless a particular defect justifies processing. A spectral cutoff alone cannot prove lossy ancestry or fake hi-res.
 
-## Process and verify
+## Local alternative: process and verify
 
-Preferred conservative path for mono/stereo FLAC:
+For a conservative per-track run without album tuning, use:
 
 ```bash
 python3 scripts/restore_safe.py --src "<file-or-track-directory>" --out "<empty-output-directory>"
