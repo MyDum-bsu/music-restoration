@@ -16,7 +16,11 @@ tick numbers, black & gold duotone spectrograms.
 Usage:
   python3 scripts/spectrum_report.py --orig "<original dir>" \
       --restored "<restored dir>" --out "<spectra dir>" \
-      [--tracks 1,5,9|auto] [--style espresso|cognac|noir]
+      [--tracks 1,5,9|auto] [--style espresso|cognac|noir] \
+      [--master alias_divas=DIR --master lichnoy_yozhyg=DIR]
+
+Named masters overlay the PNG waveform and 1/3-octave spectrum on the same
+axes, matched by track number. The two alternating GIF frames are unchanged.
 """
 import argparse
 import pathlib
@@ -187,7 +191,20 @@ def glow(ax, x, y, color, label, lw, logx=False):
     plot(x, y, color=color, lw=lw, label=label)
 
 
-def fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2):
+def master_curves(paths):
+    """Reduce named master files to compact plot data in their native Hz and seconds."""
+    curves = {}
+    for alias, path in paths.items():
+        x, rate = F.decode_f32(str(path))
+        lo, hi = envelope(x)
+        times = np.linspace(0, (len(x) - 1) / rate, len(lo))
+        levels, centers = band_rms(x, rate)
+        curves[alias] = (times, lo, hi, centers, levels)
+    return curves
+
+
+def fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2, masters=None):
+    masters = masters or {}
     fig = plt.figure(figsize=(14, 11), dpi=110)
     gs = GridSpec(4, 2, figure=fig, height_ratios=[1.0, 1.35, 1.35, 1.25],
                   hspace=0.52, wspace=0.16, left=0.065, right=0.965,
@@ -207,15 +224,17 @@ def fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2):
             ax.spines[side].set_visible(False)
         ax.tick_params(length=0)
 
-    t = np.arange(xo.shape[0]) / sr
     ax = fig.add_subplot(gs[0, :])
     lor, hir = envelope(xr)
-    twr = np.linspace(0, t[-1], len(lor))
+    twr = np.linspace(0, (len(xr) - 1) / sr2, len(lor))
     ax.fill_between(twr, lor, hir, color=s["c_r"], alpha=0.5, linewidth=0, label="restored")
     lo, hi = envelope(xo)
-    tw = np.linspace(0, t[-1], len(lo))
+    tw = np.linspace(0, (len(xo) - 1) / sr, len(lo))
     ax.plot(tw, lo, color=s["c_o"], lw=0.9, alpha=0.95, label="original")
     ax.plot(tw, hi, color=s["c_o"], lw=0.9, alpha=0.95, label=None)
+    for i, (alias, (times, low, high, _, _)) in enumerate(masters.items()):
+        ax.plot(times, low, color=f'C{i % 10}', lw=0.8, label=alias)
+        ax.plot(times, high, color=f'C{i % 10}', lw=0.8)
     ax.set_ylim(-1.02, 1.02), ax.set_yticks([-1, 0, 1])
     panel(ax, "Waveform envelope")
     ax.legend(loc="lower left", fontsize=8, frameon=False, ncol=2)
@@ -235,10 +254,12 @@ def fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2):
 
     ax = fig.add_subplot(gs[3, 0])
     fo, co = band_rms(xo, sr)
-    fr, _ = band_rms(xr, sr2)
+    fr, cr = band_rms(xr, sr2)
     m = np.nanmean(fo)
     glow(ax, co, fo - m, s["c_o"], "original", 1.6, logx=True)
-    glow(ax, co, fr - m, s["c_r"], "restored", 1.6, logx=True)
+    glow(ax, cr, fr - m, s["c_r"], "restored", 1.6, logx=True)
+    for i, (alias, (_, _, _, centers, levels)) in enumerate(masters.items()):
+        ax.semilogx(centers, levels - m, color=f'C{i % 10}', lw=1.1, label=alias)
     ax.grid(True, which="major", alpha=0.4)
     ax.grid(True, which="minor", alpha=0.15)
     ax.set_xlabel("Hz"), ax.set_ylabel("dB rel. original mean")
@@ -311,14 +332,16 @@ def gif(frames, path, ms=800):
                  duration=ms, loop=0)
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--orig", required=True)
     ap.add_argument("--restored", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--tracks", default="auto", help='"auto" or comma-separated numbers')
     ap.add_argument("--style", default="espresso", choices=sorted(PRESETS))
-    args = ap.parse_args()
+    ap.add_argument('--master', action='append', default=[], metavar='ALIAS=DIR',
+                    help='overlay this master on the waveform and spectrum (repeatable)')
+    args = ap.parse_args(argv)
     s = PRESETS[args.style]
     cmap = LinearSegmentedColormap.from_list("duo", s["spec"], N=256)
     plt.rcParams.update({
@@ -335,6 +358,19 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     r_files = [p for p in sorted(rest.glob("*.flac")) if not p.name.startswith("_")]
     o_files = [p for p in sorted(orig.glob("*.flac")) if not p.name.startswith("_")]
+    masters = {}
+    if args.master:
+        from scripts.eval_vs_masters import EvalError, index_side
+        try:
+            for spec in args.master:
+                alias, _, raw = spec.partition('=')
+                if not alias.strip() or not raw or alias in {'original', 'restored', *masters}:
+                    ap.error(f'expected a unique --master ALIAS=DIR, got {spec!r}')
+                masters[alias] = index_side(pathlib.Path(raw), alias, rest.name)
+            r_files = list(index_side(rest, 'restored', rest.name).values())
+            o_files = list(index_side(orig, 'original', rest.name).values())
+        except EvalError as exc:
+            ap.error(str(exc))
     meta = meta_line(rest, r_files)
     lines = ["# Spectra", ""]
     for rf in pick(r_files, args.tracks):
@@ -347,13 +383,17 @@ def main() -> int:
         print(f"[{ti}] {name}", flush=True)
         xo, sr = F.decode_f32(str(of))
         xr, sr2 = F.decode_f32(str(rf))
-        n = min(len(xo), len(xr))
-        xo, xr = xo[:n], xr[:n]
+        duration = min(len(xo) / sr, len(xr) / sr2)
+        xo, xr = xo[:round(duration * sr)], xr[:round(duration * sr2)]
         so_o, t, rows = spectrogram(xo, sr)
         so_r, _, _ = spectrogram(xr, sr2)
         so = {"orig": so_o, "rest": so_r, "t": t, "rows": rows}
         title = f"{ti}. {name}"
-        fig = fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2)
+        for alias, idx in masters.items():
+            if ti not in idx:
+                ap.error(f'master {alias!r} has no track {ti}')
+        curves = master_curves({alias: idx[ti] for alias, idx in masters.items()})
+        fig = fig_page(s, cmap, meta, title, xo, xr, so, sr, sr2, curves)
         png = out / f"{ti}_{safe_name(name)}.png"
         fig.savefig(png)
         plt.close(fig)

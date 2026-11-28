@@ -22,6 +22,15 @@ the `abs_delta_*` columns are never negative; `band_rms_db` is the exception
 documented below.  Outputs in --out-dir: tracks.csv, deltas.csv, albums.csv,
 summary.json.
 
+Arena manifest (same CLI, paths relative to the manifest):
+  {"releases": [{"release": "album", "orig": "source",
+    "masters": {"alias_divas": "ref1", "lichnoy_yozhyg": "ref2"},
+    "candidates": {"ours_cpu_v3": "cpu", "ours_gpu_stem": "gpu"}}]}
+`orig` is optional in arena mode. tracks.csv contains independent measurements;
+summary.json contains a per-release, symmetric distance matrix in each metric's
+own units (no sum of dB, counts and degrees), mean inter-master distances and,
+when orig is available, verdicts relative to orig for each candidate/reference.
+
 `band_rms_db` is a per-file 30-band vector, so its delta is pairwise: the delta
 columns hold the mean absolute band delta versus the master side, while the
 `orig`/`ours`/`master` value columns hold that side's mean band level.  LUFS is
@@ -38,6 +47,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+from itertools import combinations
 import random
 import re
 import sys
@@ -80,8 +90,8 @@ def verdict(abs_ours, abs_orig, tol=TOL):
 
 
 def overall_verdict(per_metric):
-    better = sum(1 for v in per_metric.values() if v == "better")
-    worse = sum(1 for v in per_metric.values() if v == "worse")
+    votes = [v["verdict"] if isinstance(v, dict) else v for v in per_metric.values()]
+    better, worse = votes.count("better"), votes.count("worse")
     if better > worse:
         return "better"
     if worse > better:
@@ -109,7 +119,51 @@ def pick_releases(records, seed, per_master=5):
 TRACK_NUM_RE = re.compile(r"\s*(\d{1,3})")
 
 
-def measure_file(path: Path) -> dict:
+EXTRA_METRICS = ("sample_jumps_gt095", "band_tilt_db_oct", "side_mid_db",
+                 "ipd_abs_deg", "transient_punch_db")
+
+
+def arena_features(x, sr, bands):
+    """Tilt = dB/octave fit to measured bands below Nyquist; punch = p95 of
+    50 ms peak/RMS. Stereo-only: S/M energy ratio and cross-power-weighted
+    absolute interchannel phase in Hann-windowed FFT bins (0..180 degrees).
+    """
+    from scripts.qc_gates import sample_spikes
+
+    edges = np.asarray(F._BANDS_HZ)
+    keep = edges[1:] <= sr / 2
+    centers = np.sqrt(edges[:-1] * edges[1:])[keep]
+    tilt = np.polyfit(np.log2(centers), np.asarray(bands)[keep], 1)[0] if len(centers) > 1 else None
+    frame = min(len(x), max(1, sr // 20))
+    frames = x[:len(x) // frame * frame].reshape(-1, frame, x.shape[1])
+    energy = np.einsum('ijk,ijk->i', frames, frames, dtype=np.float64)
+    active = energy > 0
+    peak = np.maximum(frames.max(axis=(1, 2)), -frames.min(axis=(1, 2)))
+    punch = 20 * np.log10(peak[active] / np.sqrt(energy[active] / (frame * x.shape[1])))
+    result = {"sample_jumps_gt095": sample_spikes(x), "band_tilt_db_oct": tilt,
+              "transient_punch_db": float(np.percentile(punch, 95)) if punch.size else None,
+              "side_mid_db": None, "ipd_abs_deg": None}
+    if x.shape[1] == 2:
+        left, right = x.T
+        mid_power = np.mean(np.square((left + right) * 0.5), dtype=np.float64)
+        side_power = np.mean(np.square((left - right) * 0.5), dtype=np.float64)
+        result["side_mid_db"] = 10 * np.log10(max(side_power, 1e-24) / max(mid_power, 1e-24))
+        angle_sum = weight = 0.0
+        size = min(2048, len(x))
+        win = np.hanning(size + 2)[1:-1]
+        for chunk in range(0, len(x), 64 * size):
+            block = x[chunk:chunk + 64 * size]
+            block = np.pad(block, ((0, -len(block) % size), (0, 0)))
+            spec = np.fft.rfft(block.reshape(-1, size, 2) * win[:, None], axis=1)
+            cross = spec[:, :, 0] * spec[:, :, 1].conj()
+            w = np.abs(cross)
+            angle_sum += np.sum(w * np.abs(np.angle(cross)))
+            weight += w.sum()
+        result["ipd_abs_deg"] = float(np.degrees(angle_sum / weight)) if weight else None
+    return result
+
+
+def measure_file(path: Path, *, arena=False) -> dict:
     """audio_measure metrics for one file plus spikes and the band vector.
 
     spikes_over_09 counts samples with |x| > 0.9 over the whole file, the same
@@ -119,7 +173,7 @@ def measure_file(path: Path) -> dict:
     build attenuates that remix by -3 dB, which would hide every full-scale
     spike of a mono take; stereo files (the corpora) decode identically.
     """
-    row = audio_measure.analyse(path, quick=False)
+    row = audio_measure.analyse(path, quick=arena)
     if row.get("error"):
         raise EvalError(f"{path}: does not decode ({row['error']})")
     pairs = (("dr14", "dr"), ("crest_db", "crest_tt"), ("lufs", "lufs_i"),
@@ -127,6 +181,8 @@ def measure_file(path: Path) -> dict:
     missing = [name for name, key in pairs if row.get(key) is None]
     if missing:
         raise EvalError(f"{path}: audio_measure returned no {', '.join(missing)}")
+    if arena and not all(np.isfinite(row[key]) for _, key in pairs):
+        raise EvalError(f"{path}: non-finite audio measurement")
     x, sr = F.decode_f32(str(path), channels=None)
     if x is None or x.size == 0:
         raise EvalError(f"{path}: cannot decode for spikes/bands")
@@ -141,6 +197,7 @@ def measure_file(path: Path) -> dict:
         "clip_samples": int(row["clipped_samples"]),
         "spikes_over_09": int(np.sum(np.abs(x) > 0.9)),
         "band_rms_db": [float(b) for b in bands],
+        **(arena_features(x, sr, bands) if arena else {}),
     }
 
 
@@ -212,7 +269,7 @@ def load_manifest(path: Path) -> tuple[int | None, list[dict]]:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise EvalError(f"manifest is not readable JSON: {path} ({exc})")
-    releases = data.get("releases")
+    releases = data.get("releases") if isinstance(data, dict) else None
     if not isinstance(releases, list) or not releases:
         raise EvalError(f"manifest has no non-empty releases list: {path}")
     seed = data.get("seed")
@@ -221,52 +278,72 @@ def load_manifest(path: Path) -> tuple[int | None, list[dict]]:
     base = path.resolve().parent
     plans = []
     for rel in releases:
-        name = rel.get("release")
+        name = rel.get("release") if isinstance(rel, dict) else None
         if not isinstance(name, str) or not name.strip():
             raise EvalError(f"manifest release entry without a name: {rel!r} in {path}")
         sides = {}
-        for side in SIDES:
-            raw = rel.get(side)
+        named = "masters" in rel or "candidates" in rel
+        masters, candidates = ["master"], ["ours"]
+        if named:
+            raw_sides = {"orig": rel["orig"]} if "orig" in rel else {}
+            groups = []
+            for group, single in (("masters", "master"), ("candidates", "ours")):
+                if group in rel and single in rel:
+                    raise EvalError(f"release {name!r}: specify {group} or {single}, not both")
+                mapping = rel.get(group, {single: rel.get(single)})
+                if not isinstance(mapping, dict) or not mapping:
+                    raise EvalError(f"release {name!r}: {group} must map names to directories")
+                for alias in mapping:
+                    if not alias.strip() or alias == "orig" or alias in raw_sides:
+                        raise EvalError(f"release {name!r}: invalid or duplicate side {alias!r}")
+                raw_sides.update(mapping)
+                groups.append(list(mapping))
+            masters, candidates = groups
+        else:
+            raw_sides = {side: rel.get(side) for side in SIDES}
+        for side, raw in raw_sides.items():
             if not isinstance(raw, str) or not raw.strip():
                 raise EvalError(f"manifest release {name!r}: missing {side} path")
             p = Path(raw).expanduser()
             sides[side] = p if p.is_absolute() else base / p
-        plans.append({"release": name, "sides": sides})
+        plans.append({"release": name, "sides": sides, "masters": masters,
+                      "candidates": candidates, "named": named})
     return seed, plans
 
 
 def run_measurement(manifest: Path) -> dict:
     """Measure every release; returns the in-memory data behind all outputs."""
     seed, plans = load_manifest(manifest)
+    arena = any(plan["named"] for plan in plans)
     releases_out = []
     track_rows: list[dict] = []   # per matched track: {release, track, sides: {side: metrics}}
     for plan in plans:
         name = plan["release"]
-        indexes = {side: index_side(plan["sides"][side], side, name) for side in SIDES}
+        indexes = {side: index_side(root, side, name) for side, root in plan["sides"].items()}
         common = sorted(set.intersection(*(set(idx) for idx in indexes.values())))
         skipped = []
-        for side in SIDES:
-            for stem, path in ((p.stem, p) for p in plan["sides"][side].rglob("*")
-                               if p.is_file() and p.suffix.lower() in audio_measure.AUDIO_EXT):
-                n = track_number(stem)
-                if n is None or n not in indexes[side] or n not in set(common):
-                    skipped.append({"track": stem, "side": side, "reason": "track_mismatch"})
+        for side, root in plan["sides"].items():
+            for path in _side_files(root):
+                if track_number(path.stem) not in common:
+                    skipped.append({"track": path.stem, "side": side, "reason": "track_mismatch"})
         if not common:
             releases_out.append({"release": name, "tracks": 0,
                                  "status": "skipped: track_mismatch", "skipped": skipped})
-            print(f"eval_vs_masters: {name}: skipped (no track matches all three sides)",
+            print(f"eval_vs_masters: {name}: skipped (no track matches all sides)",
                   flush=True)
             continue
         sides_metrics: dict[int, dict] = {}
         for n in common:
-            sides_metrics[n] = {side: measure_file(indexes[side][n]) for side in SIDES}
-        label = {n: indexes["orig"][n].stem for n in common}
-        track_rows.append({"release": name, "label": label,
-                           "tracks": {n: sides_metrics[n] for n in common}})
+            sides_metrics[n] = {side: measure_file(idx[n], arena=arena) for side, idx in indexes.items()}
+        first = next(iter(indexes.values()))
+        label = {n: first[n].stem for n in common}
+        track_rows.append({"release": name, "label": label, "masters": plan["masters"],
+                           "candidates": plan["candidates"],
+                           "tracks": sides_metrics})
         releases_out.append({"release": name, "tracks": len(common),
                              "status": "measured", "skipped": skipped})
         print(f"eval_vs_masters: {name}: {len(common)} tracks matched", flush=True)
-    return {"seed": seed, "releases": releases_out, "track_rows": track_rows}
+    return {"seed": seed, "releases": releases_out, "track_rows": track_rows, "arena": arena}
 
 
 def band_delta(vec_a: list[float], vec_b: list[float], where: str) -> float:
@@ -376,12 +453,10 @@ def render_report(data: dict, delta_rows: list[dict], album_rows: list[dict],
               "`better` = our gap is smaller beyond the 5% tolerance.", ""]
     lines.append("| metric | abs ours−master | abs orig−master | verdict |")
     lines.append("|---|---|---|---|")
-    quality = []
     for metric in METRICS:
         cell = per_metric[metric]
         lines.append(f"| {metric} | {fmt(cell['abs_ours'])} | {fmt(cell['abs_orig'])} "
                      f"| {cell['verdict']} |")
-        quality.append(cell["verdict"])
     overall = overall_verdict(per_metric)
     lines += ["", f"verdict_overall: **{overall}** (majority vote over all seven "
               "metrics, per the tool contract).", "",
@@ -419,6 +494,84 @@ def render_report(data: dict, delta_rows: list[dict], album_rows: list[dict],
               "by the leading digits of the file stem; unmatched tracks are "
               "recorded as track_mismatch and excluded from every mean.", ""]
     return "\n".join(lines)
+
+
+def arena_matrix(entry):
+    """Mean of corresponding-track absolute gaps, never gap of album means."""
+    tracks = list(entry["tracks"].values())
+    aliases = list(tracks[0])
+    matrix = {a: {} for a in aliases}
+    for i, a in enumerate(aliases):
+        for b in aliases[i:]:
+            cell = {}
+            for metric in METRICS + EXTRA_METRICS:
+                values = []
+                for track in tracks:
+                    x, y = track[a][metric], track[b][metric]
+                    if x is None or y is None:  # e.g. mono has no interchannel phase
+                        continue
+                    values.append(band_delta(x, y, entry["release"]) if metric == "band_rms_db"
+                                  else abs(x - y))
+                cell[metric] = float(np.mean(values)) if values else None
+            matrix[a][b] = matrix[b][a] = cell
+    return matrix
+
+
+def write_arena(data, out: Path, report: Path | None):
+    metrics = METRICS + EXTRA_METRICS
+    rows = []
+    lines = ["# Multi-master arena", "", "Distances are mean absolute differences on matched tracks, "
+             "not quality rankings. Independent per-track measurements are in tracks.csv. "
+             "A dash denotes an unavailable measurement.", ""]
+    entries = iter(data["track_rows"])
+    releases = []
+    for release in data["releases"]:
+        result = dict(release)
+        releases.append(result)
+        lines.extend([f"## {release['release']} ({release['tracks']} matched tracks)", ""])
+        if not release["tracks"]:
+            lines.append(release["status"])
+            continue
+        entry = next(entries)
+        masters, candidates = entry["masters"], entry["candidates"]
+        matrix = arena_matrix(entry)
+        master_pairs = [matrix[a][b] for a, b in combinations(masters, 2)]
+        spread = {}
+        for m in metrics:
+            gaps = [p[m] for p in master_pairs if p[m] is not None]
+            spread[m] = float(np.mean(gaps)) if gaps else None
+        result.update(masters=masters, candidates=candidates, pairwise_distance_matrix=matrix,
+                      inter_master_spread=spread)
+        lines.extend(["| pair | " + " | ".join(metrics) + " |",
+                      "|" + "---|" * (1 + len(metrics))])
+        pairs = [(f"{a} / {b}", matrix[a][b]) for a, b in combinations(matrix, 2)]
+        for label, cell in pairs + [("mean inter-master spread", spread)]:
+            lines.append(f"| {label} | " + " | ".join(fmt(cell[m]) if cell[m] is not None else "—"
+                                                      for m in metrics) + " |")
+        lines.append("")
+        if "orig" in matrix:
+            comparisons = {}
+            for c in candidates:
+                comparisons[c] = {}
+                for ref in masters:
+                    votes = {m: verdict(matrix[c][ref][m], matrix['orig'][ref][m]) for m in METRICS}
+                    vote = overall_verdict(votes)
+                    comparisons[c][ref] = {"per_metric": votes, "verdict_overall": vote}
+                    lines.append(f"- {c} vs {ref} (relative to orig): **{vote}**")
+            result["comparisons"] = comparisons
+        for n, sides in entry["tracks"].items():
+            rows.extend({"release": entry["release"], "track": entry["label"][n], "side": alias,
+                         **values} for alias, values in sides.items())
+        lines.append("")
+    summary = json.dumps({"seed": data["seed"], "releases": releases}, ensure_ascii=False,
+                         indent=2, allow_nan=False)
+    out.mkdir(parents=True, exist_ok=True)
+    write_csv(out / "tracks.csv", ("release", "track", "side", *metrics), rows)
+    (out / "summary.json").write_text(summary + "\n", encoding="utf-8")
+    if report:
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text("\n".join(lines), encoding="utf-8")
+    print(f"eval_vs_masters: {len(rows)} track-side measurements → {out}", flush=True)
 
 
 # ── selection mode ───────────────────────────────────────────────────────────
@@ -480,8 +633,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="eval_vs_masters",
         description="Reproducible eval: our restoration vs master restorations.")
-    ap.add_argument("--manifest", help="manifest JSON with release/side directories")
-    ap.add_argument("--out-dir", help="directory for tracks.csv/deltas.csv/albums.csv/summary.json")
+    ap.add_argument("--manifest", help="JSON releases with masters and candidates alias-to-dir maps "
+                    "and optional orig, or legacy orig/ours/master directories")
+    ap.add_argument("--out-dir", help="directory for summary.json and measurement tables")
     ap.add_argument("--report", default="", help="optional markdown report path")
     ap.add_argument("--select", action="store_true",
                     help="selection mode: pick releases from corpus jsonl files")
@@ -509,8 +663,12 @@ def main(argv: list[str] | None = None) -> int:
             raise EvalError("measurement mode requires --manifest and --out-dir")
         data = run_measurement(Path(args.manifest).expanduser())
         if not data["track_rows"]:
-            raise EvalError("no release matched any track across the three sides; "
+            raise EvalError("no release matched any track across all sides; "
                             "nothing to compare")
+        if data["arena"]:
+            write_arena(data, Path(args.out_dir).expanduser(),
+                        Path(args.report).expanduser() if args.report else None)
+            return 0
         delta_rows, album_rows, per_metric = build_tables(data)
         measured = sum(1 for r in data["releases"] if r["status"] == "measured")
         if measured == 0:
