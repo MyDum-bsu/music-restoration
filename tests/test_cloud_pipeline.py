@@ -444,7 +444,7 @@ def test_cli_accepts_gpu_stem_both_and_forwards_tune(tmp_path, monkeypatch):
     run.mkdir(parents=True)
     captured = []
 
-    def fake_pipeline(**kwargs):
+    def fake_pipeline(*args, **kwargs):
         captured.append(kwargs)
         return run
 
@@ -630,7 +630,7 @@ def test_colab_benchmark_mocked_execute_builds_arena_abx_metrics_report_and_push
         (cfg.out_dir / '01.flac').write_bytes(b'gpu')
         return SimpleNamespace(manifest={})
 
-    balances = iter((100., 98.))
+    balances = iter((100., 98., 97., 95.5))
     monkeypatch.setattr(module.restore_safe, 'restore_album', fake_restore)
     monkeypatch.setattr(module.agent_tune, 'tune_album', fake_tune)
     monkeypatch.setattr(module.colab_runner, 'run_colab_job', fake_gpu)
@@ -638,7 +638,8 @@ def test_colab_benchmark_mocked_execute_builds_arena_abx_metrics_report_and_push
 
     def measurement(manifest):
         release, = json.loads(Path(manifest).read_text())['releases']
-        assert set(release['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'}
+        assert set(release['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3',
+                                              'ours_gpu_htdemucs', 'ours_gpu_bs_roformer'}
         return {'track_rows': [{'release': release['release'], 'tracks': {1: {}}}]}
 
     def write_arena(data, out, report):
@@ -647,7 +648,8 @@ def test_colab_benchmark_mocked_execute_builds_arena_abx_metrics_report_and_push
         report.write_text('# arena')
 
     def abx(variants, numbers, out, scratch):
-        assert {'orig', 'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'} <= set(variants)
+        assert {'clean_ref', 'reference', 'orig', 'ours_cpu_v3', 'ours_tuned_v3',
+                'ours_gpu_htdemucs', 'ours_gpu_bs_roformer'} <= set(variants)
         out.mkdir(parents=True)
         pipeline.write_json(out / 'pack.json', {'items': []})
         (out.parent / 'private').mkdir()
@@ -676,21 +678,107 @@ def test_colab_benchmark_mocked_execute_builds_arena_abx_metrics_report_and_push
 
     result = module.run_benchmark(
         local_bench=bench, work_dir=tmp_path / 'work',
-        candidates=['ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'],
+        candidates=['ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs', 'ours_gpu_bs_roformer'],
         dry_run=False, runner=pytest.fail)
     run = Path(result['run_dir'])
     assert run.name.endswith('_bench_benchpack')
     summary = json.loads((run / 'benchmark_summary.json').read_text())
     assert summary['executed'] is True and summary['dry_run'] is False
-    assert set(summary['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'}
+    assert set(summary['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3',
+                                          'ours_gpu_htdemucs', 'ours_gpu_bs_roformer'}
     assert summary['candidates']['ours_cpu_v3']['cu_delta'] == 0.
     assert summary['candidates']['ours_gpu_htdemucs']['cu_delta'] == pytest.approx(2.)
+    assert summary['candidates']['ours_gpu_bs_roformer']['cu_delta'] == pytest.approx(1.5)
     assert summary['candidates']['ours_gpu_htdemucs']['runtime_s'] >= 0.
     assert 'dr_delta' in summary['candidates']['ours_cpu_v3']['objective_delta_mean']
     assert (run / 'BENCHMARK_REPORT.md').is_file()
     assert (run / 'REPORT.md').is_file()
     assert (run / 'private/answer_key.json').is_file()
     assert not (run / 'abx/answer_key.json').exists()
-    assert len(gpu) == 1 and gpu[0].task == 'demucs' and not gpu[0].keep_session
+    assert [cfg.task for cfg in gpu] == ['demucs', 'bs_roformer']
+    assert [cfg.out_dir.name for cfg in gpu] == ['ours_gpu_htdemucs', 'ours_gpu_bs_roformer']
+    assert all(not cfg.keep_session for cfg in gpu)
     push_run, kwargs = pushed[0]
     assert push_run == run and kwargs['dry_run'] is False
+
+
+def test_colab_benchmark_cli_is_dry_run_unless_execute_is_explicit(tmp_path, capsys):
+    bench = tmp_path / 'benchpack'
+    (bench / 'crushed_orig').mkdir(parents=True)
+    (bench / 'crushed_orig/01.flac').write_bytes(b'x')
+    module = _import_colab_benchmark()
+    assert module.main(['--local-bench', str(bench), '--work-dir', str(tmp_path / 'work'),
+                        '--candidates', 'ours_cpu_v3']) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan['dry_run'] is True and plan['executed'] is False
+    assert not (tmp_path / 'work').exists()
+
+
+def test_colab_benchmark_gdrive_execute_pulls_pack_and_uses_source_baseline_without_references(tmp_path, monkeypatch):
+    module = _import_colab_benchmark()
+    remote_pack = tmp_path / 'remote-pack'
+    (remote_pack / 'crushed_orig').mkdir(parents=True)
+    (remote_pack / 'crushed_orig/01.flac').write_bytes(b'degraded')
+    pulls = []
+
+    def pull(pack, dest, **kwargs):
+        pulls.append((pack, dest, kwargs))
+        shutil.copytree(remote_pack, dest)
+        return SimpleNamespace(executed=True)
+
+    def restore(src, out, **kwargs):
+        Path(out).mkdir()
+        for source in sorted(Path(src).iterdir()):
+            (Path(out) / source.name).write_bytes(b'restored')
+        return []
+
+    def measurement(manifest):
+        release, = json.loads(Path(manifest).read_text())['releases']
+        assert release['masters'] == {'source_baseline': 'crushed_orig'}
+        assert release['candidates'] == {'ours_cpu_v3': 'ours_cpu_v3'}
+        return {'track_rows': [{'release': release['release'], 'tracks': {1: {}}}]}
+
+    def write_arena(data, out, report):
+        out.mkdir()
+        pipeline.write_json(out / 'summary.json', {'releases': []})
+        report.write_text('# arena')
+
+    def abx(variants, numbers, out, scratch):
+        assert set(variants) == {'orig', 'ours_cpu_v3'}
+        out.mkdir(parents=True)
+        pipeline.write_json(out / 'pack.json', {'items': []})
+        (out.parent / 'private').mkdir()
+        pipeline.write_json(out.parent / 'private/answer_key.json', {})
+
+    def metric(path, **kwargs):
+        return {'dr_exact': 10., 'crest_db': 12., 'lufs_i': -20., 'tp_dbfs': -2.,
+                'spectral': {'cutoff_hz': 18000., 'spectral_flatness': .2},
+                'artifacts': {'clipped_samples': 0, 'spike_count': 0}}
+
+    pushed = []
+
+    class PushResult:
+        def to_dict(self):
+            return {'verified': True}
+
+    def push(run_dir, **kwargs):
+        pushed.append((run_dir, kwargs))
+        return PushResult()
+
+    monkeypatch.setattr(module.drive, 'pull_benchmark', pull)
+    monkeypatch.setattr(module.restore_safe, 'restore_album', restore)
+    monkeypatch.setattr(module.arena, 'run_measurement', measurement)
+    monkeypatch.setattr(module.arena, 'write_arena', write_arena)
+    monkeypatch.setattr(module, 'blind_pack', abx)
+    monkeypatch.setattr(module.cloud_metrics, 'measure_audio_file', metric)
+    monkeypatch.setattr(module.drive, 'push_album', push)
+
+    result = module.run_benchmark(gdrive_bench='2026-11-27-audit', work_dir=tmp_path / 'work',
+                                  candidates=['ours_cpu_v3'], dry_run=False, runner=pytest.fail)
+    pack, dest, kwargs = pulls[0]
+    assert pack == '2026-11-27-audit' and kwargs['dry_run'] is False
+    assert not dest.exists()  # the pull staging directory is temporary
+    assert result['source']['type'] == 'gdrive'
+    assert result['source']['location'].endswith('/benchmarks/2026-11-27-audit')
+    assert result['remote_uri'].endswith('/runs/' + Path(result['run_dir']).name)
+    assert pushed and pushed[0][1]['dry_run'] is False

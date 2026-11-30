@@ -215,8 +215,8 @@ def deliver(src, out, root, recipe, profile, workers):
     write_json(restored/'report.json', rows)
 
 
-def tune_album(src, out, *, rounds=3, workers=2):
-    src, out = Path(src).resolve(), Path(out).resolve()
+def tune_album(src_dir, out_dir, *, rounds=3, workers=2):
+    src, out = Path(src_dir).resolve(), Path(out_dir).resolve()
     if workers < 1 or not 0 <= rounds <= 12:
         raise ValueError('expected workers >= 1 and rounds in [0, 12]')
     files = [src] if src.is_file() else sorted(src.glob('*.flac'))
@@ -235,12 +235,14 @@ def tune_album(src, out, *, rounds=3, workers=2):
     with TemporaryDirectory(dir=out.parent) as tmp:
         root = Path(tmp)/'release'
         root.mkdir()
-        write_json(root/'tuning.json', {'profile': profile, 'rounds': history,
-                   'previews': [{'track': n, 'start_frame': start, 'frames': len(x)}
-                                for n, x, _, _, start in clips]})
+        previews = [{'track': n, 'start_frame': start, 'frames': len(x)}
+                    for n, x, _, _, start in clips]
+        summary = {'profile': profile, 'rounds': history, 'previews': previews,
+                   'recipe': json.loads(recipe.to_json()), 'tracks': len(files)}
+        write_json(root/'tuning.json', summary)
         deliver(src, out, root, recipe, profile, workers)
         root.rename(out)
-    return recipe
+    return summary, out/'best_recipe.json'
 
 
 def main(argv=None):
@@ -250,7 +252,8 @@ def main(argv=None):
     parser.add_argument('--rounds', type=int, default=3, help='refinements after seed ranking (0–12)')
     parser.add_argument('--workers', type=int, default=2, help='parallel preview candidates or full tracks')
     try:
-        tune_album(**vars(parser.parse_args(argv)))
+        args = parser.parse_args(argv)
+        tune_album(args.src, args.out, rounds=args.rounds, workers=args.workers)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.exit(1, f'agent_tune: {exc}\n')
     return 0

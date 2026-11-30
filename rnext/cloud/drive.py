@@ -466,6 +466,37 @@ def pull_album(album: str, dest: Path, *, remote_base: str | None = None,
     return result
 
 
+def _assert_safe_downloaded_tree(dest: Path) -> None:
+    """Reject symlinks and sensitive or hidden entries after a benchmark download."""
+    if dest.is_symlink():
+        raise DriveError(f'benchmark destination must not be a symlink: {dest}')
+    for child in dest.rglob('*'):
+        rel_parts = child.relative_to(dest).parts
+        if child.is_symlink():
+            raise DriveError(f'benchmark pack contains a symlink: {"/".join(rel_parts)}')
+        for part in rel_parts:
+            if _is_blocked_entry_name(part):
+                raise DriveError(
+                    f'benchmark pack contains a sensitive or hidden entry: {"/".join(rel_parts)}'
+                )
+
+
+def pull_benchmark(pack_name: str, dest: Path, *, remote_base: str | None = None,
+                   dry_run: bool = True, rclone_bin: str | None = None,
+                   runner: Any = subprocess.run) -> DriveTransferResult:
+    """Copy benchmarks/<pack_name> into a fresh dest with pull_album-style guards."""
+    dest = Path(dest)
+    if dest.is_symlink() or (dest.exists() and (not dest.is_dir() or any(dest.iterdir()))):
+        raise DriveError(f'benchmark pull requires a new or empty directory: {dest}')
+    result = download_path(f'benchmarks/{album_name(pack_name)}', dest, remote_base=remote_base,
+                           dry_run=dry_run, rclone_bin=rclone_bin, runner=runner)
+    if result.executed:
+        _assert_safe_downloaded_tree(dest)
+        if not (dest / 'crushed_orig').is_dir():
+            raise DriveError(f'benchmark pack is missing crushed_orig/: {dest}')
+    return result
+
+
 def push_album(run_dir: Path, *, remote_base: str | None = None,
                dry_run: bool = True, rclone_bin: str | None = None,
                runner: Any = subprocess.run) -> DriveTransferResult:
