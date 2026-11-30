@@ -112,11 +112,15 @@ def test_full_render_uses_preview_winner(tmp_path):
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(sr), '-ac', '1',
                     '-i', '-', '-sample_fmt', 's32', str(source)],
                    input=x.astype('<f4').tobytes(), check=True)
-    winner = tune.tune_album(source, out, rounds=1)
+    tuned = tune.tune_album(source, out, rounds=1)
+    assert isinstance(tuned, tuple) and len(tuned) == 2
+    summary, recipe_path = tuned
     history = json.loads((out/'tuning.json').read_text())
     assert history['previews'] == [{'track': source.name, 'start_frame': 30*sr, 'frames': 30*sr}]
     assert history['rounds'][-1]['score'] > 0
-    assert Recipe.from_json((out/'restored/recipe.json').read_text()) == winner
+    assert recipe_path == out/'best_recipe.json'
+    assert json.loads(recipe_path.read_text()) == summary['recipe']
+    assert Recipe.from_json((out/'restored/recipe.json').read_text()) == Recipe.from_json(recipe_path.read_text())
     y, rate = F.decode_f32(out/'restored'/source.name, strict=True, channels=None)
     assert rate == sr and y.shape == x.shape
     assert F.crest_db(y) > F.crest_db(x) + 2
@@ -138,3 +142,31 @@ def test_clean_short_album_delivery(tmp_path):
     assert json.loads((out/'restored/report.json').read_text())[0]['delivery_qc']['spikes'] == 0
     with pytest.raises(ValueError, match='empty'):
         tune.tune_album(src, out)
+
+
+def test_tune_album_returns_tuning_summary_and_best_recipe_path(tmp_path, monkeypatch):
+    source = tmp_path / '01 flaky.flac'
+    source.write_bytes(b'not decoded by the mocked tuner')
+    profile = {'classification': 'clean_passthrough', 'tracks': {source.name: {'dr': 14}}}
+    recipe = Recipe(mode='clean_passthrough')
+    history = [{'winner': json.loads(recipe.to_json()), 'score': 0., 'trials': []}]
+    monkeypatch.setattr(tune, 'diagnose', lambda files: (profile, []))
+    monkeypatch.setattr(tune, 'candidates', lambda p: [recipe])
+    monkeypatch.setattr(tune, 'search', lambda *args, **kwargs: (recipe, history))
+
+    def deliver(src, out, root, winning_recipe, winning_profile, workers):
+        assert winning_recipe == recipe and winning_profile == profile
+        (root / 'restored').mkdir()
+        (root / 'best_recipe.json').write_text(winning_recipe.to_json() + '\n', encoding='utf-8')
+
+    monkeypatch.setattr(tune, 'deliver', deliver)
+    result = tune.tune_album(source, tmp_path / 'tuned', rounds=0, workers=1)
+    assert isinstance(result, tuple) and len(result) == 2
+    summary, recipe_path = result
+    assert recipe_path == tmp_path / 'tuned/best_recipe.json'
+    assert summary['profile'] == profile
+    assert summary['rounds'] == history
+    assert summary['previews'] == []
+    assert summary['tracks'] == 1
+    assert json.loads(recipe_path.read_text()) == summary['recipe']
+    assert json.loads((tmp_path / 'tuned/tuning.json').read_text())['recipe'] == summary['recipe']

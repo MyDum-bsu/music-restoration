@@ -431,3 +431,266 @@ def test_run_pipeline_forwards_colab_options_to_process_album(tmp_path, remote, 
     assert kwargs['colab_gpu'] == 'L4'
     assert kwargs['min_cu'] is None
     assert kwargs['declip_before_stems'] is False
+
+
+# ---------- MR-COLAB-02: tuning, dual separators, and benchmark harness ----------
+
+
+def test_cli_accepts_gpu_stem_both_and_forwards_tune(tmp_path, monkeypatch):
+    src = tmp_path / 'Album'
+    src.mkdir()
+    (src / '01.flac').write_bytes(b'x')
+    run = tmp_path / 'work/runs/2026-11-28_Album'
+    run.mkdir(parents=True)
+    captured = []
+
+    def fake_pipeline(**kwargs):
+        captured.append(kwargs)
+        return run
+
+    monkeypatch.setattr(pipeline, 'run_pipeline', fake_pipeline)
+    assert pipeline.main(['--local-in', str(src), '--work-dir', str(tmp_path / 'work'),
+                          '--gpu-stem', 'both', '--tune']) == 0
+    kwargs, = captured
+    assert kwargs['gpu_stem'] == 'both'
+    assert kwargs['tune'] is True
+
+
+def test_process_album_tune_and_gpu_both_register_distinct_candidates(tmp_path, monkeypatch):
+    run = tmp_path / 'run'
+    orig = run / 'orig'
+    orig.mkdir(parents=True)
+    (orig / '01.flac').write_bytes(b'orig')
+    scratch = tmp_path / 'scratch'
+
+    def fake_restore(src, restored, **kwargs):
+        assert kwargs == dict(cascade_v3=True, workers=8)
+        restored.mkdir()
+        rows = []
+        for source in sorted(Path(src).iterdir()):
+            output = restored / source.name
+            output.write_bytes(b'cpu')
+            rows.append({'source': str(source), 'source_sha256': pipeline.sha256_file(source),
+                         'output': str(output), 'output_sha256': pipeline.sha256_file(output),
+                         'profile': {'classification': 'clean_passthrough'}})
+        return rows
+
+    def fake_tune(src, out, *, rounds=3, workers=2):
+        assert rounds == 3 and workers == 2
+        restored = Path(out) / 'restored'
+        restored.mkdir(parents=True)
+        (restored / '01.flac').write_bytes(b'tuned')
+        recipe = Path(out) / 'best_recipe.json'
+        recipe.write_text('{}')
+        return {'rounds': rounds}, recipe
+
+    gpu_calls = []
+
+    def fake_gpu(cfg, **kwargs):
+        gpu_calls.append(cfg)
+        cfg.out_dir.mkdir()
+        (cfg.out_dir / '01.flac').write_bytes(cfg.task.encode())
+
+    def fake_measurement(manifest):
+        data = json.loads(Path(manifest).read_text())
+        release, = data['releases']
+        assert len(release['candidates']) == 4
+        return {'track_rows': [{'release': release['release'], 'tracks': {1: {}}}]}
+
+    def fake_write_arena(data, out, report):
+        out.mkdir()
+        pipeline.write_json(out / 'summary.json', {'releases': []})
+        report.write_text('# arena')
+
+    abx_variants = []
+
+    def fake_abx(variants, numbers, out, scratch_dir):
+        abx_variants.append(set(variants))
+        out.mkdir(parents=True)
+        pipeline.write_json(out / 'pack.json', {'items': []})
+        (out.parent / 'private').mkdir()
+        pipeline.write_json(out.parent / 'private/answer_key.json', {})
+
+    monkeypatch.setattr(pipeline.restore_safe, 'restore_album', fake_restore)
+    monkeypatch.setattr(pipeline, 'agent_tune', SimpleNamespace(tune_album=fake_tune), raising=False)
+    monkeypatch.setattr(pipeline.colab_runner, 'run_colab_job', fake_gpu)
+    monkeypatch.setattr(pipeline.album_profiler, 'release_summary', lambda rows: {'classification': 'test'})
+    monkeypatch.setattr(pipeline.arena, 'run_measurement', fake_measurement)
+    monkeypatch.setattr(pipeline.arena, 'write_arena', fake_write_arena)
+    monkeypatch.setattr(pipeline, 'blind_pack', fake_abx)
+    from scripts import spectrum_report
+    monkeypatch.setattr(spectrum_report, 'main', lambda args: 0)
+
+    pipeline.process_album(run, 'Album', scratch, gpu_stem='both', tune=True, runner=object())
+    release, = json.loads((run / 'manifest.json').read_text())['releases']
+    assert set(release['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3',
+                                          'ours_gpu_htdemucs', 'ours_gpu_bs_roformer'}
+    assert [cfg.task for cfg in gpu_calls] == ['demucs', 'bs_roformer']
+    assert [cfg.out_dir.name for cfg in gpu_calls] == ['ours_gpu_htdemucs', 'ours_gpu_bs_roformer']
+    assert all(not cfg.keep_session for cfg in gpu_calls)
+    assert abx_variants == [{'orig', *release['candidates']}]
+
+
+def test_pull_benchmark_dry_run_uses_benchmark_namespace_without_copying(tmp_path):
+    pull_benchmark = getattr(drive, 'pull_benchmark', None)
+    assert pull_benchmark is not None, 'drive.pull_benchmark is missing'
+    dest = tmp_path / 'bench'
+    result = pull_benchmark('2026-11-27-audit', dest)
+    assert not result.executed and not dest.exists()
+    assert result.remote_uri == drive.DEFAULT_REMOTE_BASE + '/benchmarks/2026-11-27-audit'
+    copy, = result.commands
+    assert copy[1] == 'copy' and copy[-2] == result.remote_uri and copy[-1] == str(dest.resolve())
+
+
+@pytest.mark.parametrize('pack', ['../x', 'benchmarks/x', 'a/b', '.env', '', 'gdrive:other/x'])
+def test_pull_benchmark_rejects_traversal_remote_injection_and_secret_names(tmp_path, pack):
+    pull_benchmark = getattr(drive, 'pull_benchmark', None)
+    assert pull_benchmark is not None, 'drive.pull_benchmark is missing'
+    with pytest.raises(drive.DriveError):
+        pull_benchmark(pack, tmp_path / 'bench')
+
+
+def test_pull_benchmark_rejects_unsafe_dest_and_downloaded_symlink_or_secret(tmp_path):
+    pull_benchmark = getattr(drive, 'pull_benchmark', None)
+    assert pull_benchmark is not None, 'drive.pull_benchmark is missing'
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    link = tmp_path / 'link'
+    link.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(drive.DriveError, match='new or empty'):
+        pull_benchmark('pack', link)
+
+    rclone = tmp_path / 'rclone'
+    rclone.touch()
+    remote_files = tmp_path / 'remote-files'
+    (remote_files / 'crushed_orig').mkdir(parents=True)
+    (remote_files / 'crushed_orig/01.flac').write_bytes(b'x')
+    (remote_files / '.env').write_text('secret')
+    (remote_files / 'crushed_orig/link.flac').symlink_to(tmp_path / 'target.flac')
+
+    def copy_remote(cmd, **kwargs):
+        assert cmd[1] == 'copy'
+        shutil.copytree(remote_files, Path(cmd[-1]), dirs_exist_ok=True, symlinks=True)
+        return SimpleNamespace(returncode=0)
+
+    with pytest.raises(drive.DriveError, match='sensitive|symlink|hidden'):
+        pull_benchmark('pack', tmp_path / 'bench', dry_run=False, rclone_bin=str(rclone), runner=copy_remote)
+
+
+def _import_colab_benchmark():
+    try:
+        from scripts import colab_benchmark
+    except ImportError:
+        pytest.fail('scripts/colab_benchmark.py entry point is missing')
+    return colab_benchmark
+
+
+def test_colab_benchmark_dry_run_never_allocates_colab_or_touches_drive(tmp_path):
+    bench = tmp_path / 'benchpack'
+    (bench / 'crushed_orig').mkdir(parents=True)
+    (bench / 'crushed_orig/01.flac').write_bytes(b'x')
+    module = _import_colab_benchmark()
+    plan = module.run_benchmark(local_bench=bench, work_dir=tmp_path / 'work',
+                                candidates=['ours_cpu_v3'], dry_run=True, runner=pytest.fail)
+    assert plan['dry_run'] is True and plan['executed'] is False
+    assert plan['candidates'] == ['ours_cpu_v3']
+    assert plan['pack'] == 'benchpack'
+    assert plan['run_dir'].endswith('_bench_benchpack')
+    assert plan['remote_uri'].endswith('/runs/' + Path(plan['run_dir']).name)
+    assert not (tmp_path / 'work').exists()
+
+
+def test_colab_benchmark_mocked_execute_builds_arena_abx_metrics_report_and_push(tmp_path, monkeypatch):
+    module = _import_colab_benchmark()
+    bench = tmp_path / 'benchpack'
+    for side in ('crushed_orig', 'clean_ref', 'masters/reference'):
+        folder = bench / side
+        folder.mkdir(parents=True)
+        (folder / '01.flac').write_bytes(side.encode())
+
+    def fake_restore(src, out, **kwargs):
+        Path(out).mkdir()
+        for source in sorted(Path(src).iterdir()):
+            (Path(out) / source.name).write_bytes(b'cpu')
+        return []
+
+    def fake_tune(src, out, *, rounds=3, workers=2):
+        restored = Path(out) / 'restored'
+        restored.mkdir(parents=True)
+        (restored / '01.flac').write_bytes(b'tuned')
+        recipe = Path(out) / 'best_recipe.json'
+        recipe.write_text('{}')
+        return {'rounds': rounds}, recipe
+
+    gpu = []
+
+    def fake_gpu(cfg, **kwargs):
+        gpu.append(cfg)
+        cfg.out_dir.mkdir()
+        (cfg.out_dir / '01.flac').write_bytes(b'gpu')
+        return SimpleNamespace(manifest={})
+
+    balances = iter((100., 98.))
+    monkeypatch.setattr(module.restore_safe, 'restore_album', fake_restore)
+    monkeypatch.setattr(module.agent_tune, 'tune_album', fake_tune)
+    monkeypatch.setattr(module.colab_runner, 'run_colab_job', fake_gpu)
+    monkeypatch.setattr(module.colab_runner, 'query_compute_units', lambda **kwargs: next(balances))
+
+    def measurement(manifest):
+        release, = json.loads(Path(manifest).read_text())['releases']
+        assert set(release['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'}
+        return {'track_rows': [{'release': release['release'], 'tracks': {1: {}}}]}
+
+    def write_arena(data, out, report):
+        out.mkdir()
+        pipeline.write_json(out / 'summary.json', {'releases': []})
+        report.write_text('# arena')
+
+    def abx(variants, numbers, out, scratch):
+        assert {'orig', 'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'} <= set(variants)
+        out.mkdir(parents=True)
+        pipeline.write_json(out / 'pack.json', {'items': []})
+        (out.parent / 'private').mkdir()
+        pipeline.write_json(out.parent / 'private/answer_key.json', {'item01': {'X': 'A'}})
+
+    def metric(path, **kwargs):
+        return {'dr_exact': 10., 'crest_db': 12., 'lufs_i': -20., 'tp_dbfs': -2.,
+                'spectral': {'cutoff_hz': 18000., 'spectral_flatness': .2},
+                'artifacts': {'clipped_samples': 0, 'spike_count': 0}}
+
+    pushed = []
+
+    class PushResult:
+        def to_dict(self):
+            return {'verified': True}
+
+    def push(run_dir, **kwargs):
+        pushed.append((run_dir, kwargs))
+        return PushResult()
+
+    monkeypatch.setattr(module.arena, 'run_measurement', measurement)
+    monkeypatch.setattr(module.arena, 'write_arena', write_arena)
+    monkeypatch.setattr(module, 'blind_pack', abx)
+    monkeypatch.setattr(module.cloud_metrics, 'measure_audio_file', metric)
+    monkeypatch.setattr(module.drive, 'push_album', push)
+
+    result = module.run_benchmark(
+        local_bench=bench, work_dir=tmp_path / 'work',
+        candidates=['ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'],
+        dry_run=False, runner=pytest.fail)
+    run = Path(result['run_dir'])
+    assert run.name.endswith('_bench_benchpack')
+    summary = json.loads((run / 'benchmark_summary.json').read_text())
+    assert summary['executed'] is True and summary['dry_run'] is False
+    assert set(summary['candidates']) == {'ours_cpu_v3', 'ours_tuned_v3', 'ours_gpu_htdemucs'}
+    assert summary['candidates']['ours_cpu_v3']['cu_delta'] == 0.
+    assert summary['candidates']['ours_gpu_htdemucs']['cu_delta'] == pytest.approx(2.)
+    assert summary['candidates']['ours_gpu_htdemucs']['runtime_s'] >= 0.
+    assert 'dr_delta' in summary['candidates']['ours_cpu_v3']['objective_delta_mean']
+    assert (run / 'BENCHMARK_REPORT.md').is_file()
+    assert (run / 'REPORT.md').is_file()
+    assert (run / 'private/answer_key.json').is_file()
+    assert not (run / 'abx/answer_key.json').exists()
+    assert len(gpu) == 1 and gpu[0].task == 'demucs' and not gpu[0].keep_session
+    push_run, kwargs = pushed[0]
+    assert push_run == run and kwargs['dry_run'] is False
