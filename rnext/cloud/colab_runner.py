@@ -2,12 +2,12 @@
 
 Design guarantees:
   - Strict ``dry_run`` mode: validates inputs and prints planned steps
-    (large stem transfers expand to bounded parts at execution time)
+    (large album transfers expand to bounded parts at execution time)
     without starting a Colab VM or spending Compute Units.
   - Hard auto-stop guarantee: ``run_colab_job`` stops the VM in a ``finally``
     block (checking ``colab stop`` exit code) and verifies via
-    ``colab --auth <auth> sessions`` that the VM is gone. For stem jobs the
-    server must report zero sessions, not just absence of our own endpoint.
+    ``colab --auth <auth> sessions`` that the VM is gone. For album-capable jobs
+    the server must report zero sessions, not just absence of our own endpoint.
   - Never deletes prior run artifacts in ``out_dir``: refuses to overwrite
     existing output audio or ``worker_report.json`` so previous results are safe.
   - Uploads ``rnext/features.py`` to ``/content/rnext_features.py`` so the GPU
@@ -38,7 +38,14 @@ from zipfile import ZipFile
 
 from rnext import features as F
 from rnext.cloud.colab_worker import (
-    PACK_NAME, STEM_TASKS, TRANSFER_BYTES, VALID_TASKS, join_transfer, render_worker_script, split_transfer,
+    ALBUM_TASKS,
+    PACK_NAME,
+    TRANSFER_BYTES,
+    VALID_TASKS,
+    join_transfer,
+    render_worker_script,
+    split_transfer,
+    validate_task_options,
 )
 from rnext.cloud.drive import DriveTransferResult, build_remote_uri, upload_path
 from rnext.cloud.metrics import (
@@ -114,7 +121,7 @@ def query_compute_units(
 
 @dataclass(frozen=True)
 class ColabJobConfig:
-    """One track, or a flat directory of album tracks for a stem task."""
+    """One track, or a flat directory of album tracks for an album-capable task."""
 
     input_path: Path
     out_dir: Path
@@ -132,6 +139,7 @@ class ColabJobConfig:
     rclone_bin: str | None = None
     extra_options: dict[str, Any] = field(default_factory=dict)
     min_cu: float | None = None
+    arena_release: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -254,6 +262,7 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
         raise ColabError(f"unsupported GPU {config.gpu!r}; expected one of {VALID_GPUS}")
     if config.auth not in VALID_AUTHS:
         raise ColabError(f"unsupported auth strategy {config.auth!r}; expected one of {VALID_AUTHS}")
+    validate_task_options(config.task, config.extra_options)
     auth = resolve_colab_auth(config.auth)
     if config.timeout_s < 0:
         raise ColabError(f"timeout_s must be >= 0, got {config.timeout_s}")
@@ -263,10 +272,10 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
             raise ColabError(f"min_cu must be a finite non-negative number, got {config.min_cu!r}")
 
     input_path = Path(config.input_path).expanduser().resolve()
-    stem_job = config.task in STEM_TASKS
-    if stem_job and config.keep_session:
-        raise ColabError('stem restoration requires verified teardown')
-    if input_path.is_dir() and stem_job:
+    album_job = config.task in ALBUM_TASKS
+    if album_job and config.keep_session:
+        raise ColabError('album restoration requires verified teardown')
+    if input_path.is_dir() and album_job:
         inputs = sorted(p for p in input_path.iterdir() if p.suffix.lower() in SUPPORTED_AUDIO_EXT)
         if not inputs:
             raise ColabError(f'empty audio album: {input_path}')
@@ -322,10 +331,10 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
             cmd=[*base, "upload", "-s", session, str(features_path), "/content/rnext_features.py"],
         ),
         ColabPlanStep(
-            stage="upload_album" if stem_job else "upload_input",
+            stage="upload_album" if album_job else "upload_input",
             cmd=[*base, "upload", "-s", session,
-                 str(session_state_path.parent / 'transfer' / PACK_NAME if stem_job else input_path),
-                 f"/content/{PACK_NAME if stem_job else input_path.name}"],
+                 str(session_state_path.parent / 'transfer' / PACK_NAME if album_job else input_path),
+                 f"/content/{PACK_NAME if album_job else input_path.name}"],
         ),
         ColabPlanStep(
             stage="exec_worker",
@@ -346,8 +355,8 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
              for _, name in tracks]
     report = ColabPlanStep('download_report', [*download, '/content/mr_out/worker_report.json',
                                                str(out_dir / 'worker_report.json')])
-    # Stem reports describe the size (and thus number of parts) of each FLAC.
-    steps.extend([report, *audio] if stem_job else [*audio, report])
+    # Packed-worker reports describe the size (and thus number of parts) of each FLAC.
+    steps.extend([report, *audio] if album_job else [*audio, report])
     if not config.keep_session:
         steps.append(
             ColabPlanStep(
@@ -539,7 +548,7 @@ def _run_step(plan, step, runner):
 
 def _download_track(plan, step, size, scratch, runner):
     if type(size) is not int or size <= 0:
-        raise ColabError('invalid output_bytes in stem report')
+        raise ColabError('invalid output_bytes in album worker report')
     if size <= TRANSFER_BYTES:
         _run_step(plan, step, runner)
         return
@@ -568,15 +577,15 @@ def _read_report(path):
 def _stop_and_verify(plan, runner):
     state = Path(plan.session_state_path)
     check = dict(session_config=state, auth=plan.auth, colab_bin=plan.post_check_cmd[0], runner=runner)
-    stem_job = plan.task in STEM_TASKS
-    endpoint = None if stem_job else _read_allocated_endpoint(state, plan.session)
+    album_job = plan.task in ALBUM_TASKS
+    endpoint = None if album_job else _read_allocated_endpoint(state, plan.session)
     stop_ok = False
     try:
         stop = next(s for s in plan.steps if s.stage == 'stop_session')
         stop_ok = runner(stop.cmd, capture_output=True, text=True).returncode == 0
     finally:
         # A stop timeout or nonzero exit must not bypass the server-side check.
-        if stem_job:
+        if album_job:
             try:
                 clean, _ = check_active_sessions(**check)
             except (OSError, ColabError, subprocess.SubprocessError) as exc:
@@ -602,17 +611,17 @@ def _execute_plan(plan, pack_parts, transfer_dir, runner):
                     cmd = [*step.cmd[:-2], str(part), f'/content/{part.name}']
                     _run_step(plan, ColabPlanStep(step.stage, cmd), runner)
                     part.unlink()
-            elif plan.task in STEM_TASKS and step.stage == 'download_audio':
+            elif plan.task in ALBUM_TASKS and step.stage == 'download_audio':
                 _download_track(plan, step, sizes.get(Path(step.cmd[-1]).name), transfer_dir, runner)
             else:
                 _run_step(plan, step, runner)
                 if step.stage == 'download_report':
                     report = _read_report(Path(step.cmd[-1]))
-                    if plan.task in STEM_TASKS:
+                    if plan.task in ALBUM_TASKS:
                         try:
                             sizes = {r['output_name']: r['output_bytes'] for r in report['tracks'].values()}
                         except (KeyError, AttributeError, TypeError) as exc:
-                            raise ColabError('invalid track table in stem report') from exc
+                            raise ColabError('invalid track table in album worker report') from exc
     finally:
         if not plan.keep_session:
             _stop_and_verify(plan, runner)
@@ -640,7 +649,7 @@ def run_colab_job(
     session_state_path = Path(plan.session_state_path)
     outputs = [out_dir / name for _, name in plan.tracks]
     is_album = plan.output_filename is None
-    stem_job = plan.task in STEM_TASKS
+    album_job = plan.task in ALBUM_TASKS
     # CLI state may need to survive a failed teardown. Keep bulky transfer
     # scratch separate so it can always be discarded without losing tokens.
     transfer_dir = session_state_path.parent / 'transfer'
@@ -677,7 +686,7 @@ def run_colab_job(
         else:
             metrics_before = measure_audio_file(input_path)
             digests = {input_path.name: metrics_before['sha256']}
-        if stem_job:
+        if album_job:
             transfer_dir.mkdir()
             _pack_album(pack_path, plan.tracks)
             pack_parts = split_transfer(pack_path, TRANSFER_BYTES)
@@ -717,11 +726,11 @@ def run_colab_job(
                 raise ColabError(f'Colab job finished without expected output artifact: {output}')
 
         rows = colab_meta.get('tracks', {})
-        if stem_job and (not isinstance(rows, dict) or set(rows) != set(digests)):
+        if album_job and (not isinstance(rows, dict) or set(rows) != set(digests)):
             raise ColabError('worker report track list does not match album')
         for (source, name), output in zip(plan.tracks, outputs):
             meta = colab_meta
-            if stem_job:
+            if album_job:
                 row = rows[source.name]
                 if row.get('output_name') != name:
                     raise ColabError('worker report output name mismatch')
@@ -752,6 +761,8 @@ def run_colab_job(
             )
         if config.min_cu is not None:
             manifest.update(cu_before=cu_before, cu_after=cu_after, cu_delta=cu_before - cu_after)
+        if config.arena_release is not None:
+            manifest['releases'] = [config.arena_release]
         write_manifest(manifest_path, manifest)
 
         drive_transfers: list[DriveTransferResult] = []

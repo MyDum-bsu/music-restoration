@@ -111,3 +111,53 @@ python3 scripts/drive_sync.py verify "$RUN" "runs/$(basename "$RUN")"
 Use a fresh archive ID on every attempt. Keep the run (including the key) in **private** Drive; share the `abx/` subfolder separately. Do not remove worker scratch until verification succeeds and track counts, tuning decisions and listening status are recorded.
 
 For an **untuned baseline** instead, `scripts/cloud_restore_album.py --gdrive-in "$ALBUM"` or `--torrent FILE` already stages, runs the default cascade, builds Arena/spectra/ABX and verifies its Drive upload. `--gpu-stem` adds a Colab comparison when authorized. That command does not select `best_recipe.json` or invoke the adaptive tuner.
+
+## 5. Explicitly authorized Colab GPU workers
+
+Run from the repository root **on the worker** with the existing `RUN`/`MR_WORK_DIR`. `--colab-auth auto` honors `MR_COLAB_AUTH`, then the cached OAuth token, then ADC. If OAuth is intended, a human provisions that cache once with `colab --auth oauth2 sessions`; never paste credentials into logs. `--min-cu` is a pre-allocation balance threshold, not a spend cap.
+
+`PACK` is one single-component Drive benchmark ID under `benchmarks/<PACK>/`, whose tree has `crushed_orig/` and optional `clean_ref/` and/or `masters/<alias>/`:
+
+```bash
+export PACK=2026-11-27-audit  # replace with an authorized benchmark pack ID
+export MIN_CU="${MIN_CU:-20}"
+bench_gpu() {
+  python3 scripts/colab_benchmark.py --gdrive-bench "$PACK" \
+    --candidates ours_gpu_htdemucs ours_gpu_bs_roformer \
+    --colab-auth auto --min-cu "$MIN_CU" "$@"
+}
+restore_gpu() { task=$1; shift; python3 scripts/colab_restore.py --input "$RUN/orig" --out-dir "$RUN/ours_gpu_$task" --task "$task" --timeout 21600 --colab-auth auto --min-cu "$MIN_CU" --drive-subpath "runs/$(basename "$RUN")/ours_gpu_$task" --emit-arena-manifest "$@"; }
+```
+
+Strict dry-run block (no VM allocation, Drive traffic, or candidate artifacts):
+
+```bash
+bench_gpu
+restore_gpu neural_declip --iterations 12 --clip-threshold .985 --n-fft 2048 --dry-run
+restore_gpu audiosr --dry-run
+```
+
+Live commands belong only in this separate fence, pasted solely after explicit authorization for Compute Unit spend and Drive traffic:
+
+```bash
+bench_gpu --execute
+restore_gpu neural_declip --iterations 12 --clip-threshold .985 --n-fft 2048
+restore_gpu audiosr
+```
+
+The first AudioSR VM run may download a uv-managed Python 3.11, CUDA torch wheels and model dependencies into VM scratch; budget that setup overhead honestly. These optional dependencies stay off the host CLI, and this Python/CUDA sandbox path has not been live-verified here.
+
+Inspect `worker_report.json` for per-track QC, hashes and the album plan/headroom. `sessions_clean_after` and `cu_before`/`cu_after`/`cu_delta` are manifest/result fields, not worker-report fields. `--drive-subpath` already runs `rclone check --one-way` for each copied artifact and requires positive matches; do not substitute a whole-directory check. Confirm teardown with:
+
+```bash
+python3 scripts/colab_restore.py --check-sessions --colab-auth auto
+```
+
+The emitted manifest can be evaluated directly while its relative paths resolve:
+
+```bash
+python3 scripts/eval_vs_masters.py --manifest "$RUN/ours_gpu_neural_declip/manifest.json" \
+  --out-dir "$RUN/arena-gpu" --report "$RUN/arena-gpu/REPORT.md"
+```
+
+Neural declip preserves the native source grid; AudioSR delivers independent channels on its native 48 kHz grid. Passing decode/hash/QC gates and Arena execution is reproducibility evidence only, not an empirical quality claim.

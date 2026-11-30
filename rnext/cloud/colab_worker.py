@@ -1,8 +1,8 @@
-"""Portable Colab worker. Only the separator (not the orchestrator) needs torch.
+"""Portable Colab worker. Only the VM worker (not the orchestrator) needs torch.
 
-The rendered entry point runs this same module on the VM. Stem jobs carry the
-album and repository DSP modules in one input pack; no repository checkout or
-local machine paths are needed on Colab.
+The rendered entry point runs this same module on the VM. Album-capable jobs
+carry the inputs and repository DSP modules in one pack; no repository checkout
+or local machine paths are needed on Colab.
 """
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ from zipfile import ZipFile
 import numpy as np
 
 STEM_TASKS = ('demucs', 'bs_roformer')
+ALBUM_TASKS = (*STEM_TASKS, 'neural_declip', 'audiosr')
 VALID_TASKS = ('gpu_smoke', 'neural_declip', *STEM_TASKS, 'audiosr')
 STEMS = ('drums', 'vocals', 'bass', 'other')
 PACK_NAME = 'mr_album.zip'
@@ -34,6 +35,27 @@ STEM_OPTION_DEFAULTS = {
     'other_expand_strength': 0.35,
     'ceiling_dbtp': -1.0,
 }
+NEURAL_OPTION_DEFAULTS = {
+    'iterations': 12,
+    'clip_threshold': .985,
+    'n_fft': 2048,
+}
+_AUDIOSR_BOOTSTRAP = '''"""Launch the AudioSR worker in an isolated Python 3.11 dependency environment."""
+import shutil
+import subprocess
+import sys
+
+
+def run_isolated_audiosr(program):
+    if shutil.which('uv') is None:
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'uv'], check=True)
+    uv = shutil.which('uv')
+    base = [uv] if uv else [sys.executable, '-m', 'uv']
+    subprocess.run([*base, 'run', '--isolated', '--no-project', '--python', '3.11',
+                    '--with', 'audiosr==0.0.7', '--with', 'torch==2.8.0',
+                    '--with', 'torchaudio==2.8.0', '--with', 'torchvision==0.23.0',
+                    'python', '-c', program], check=True)
+'''
 _STEM_OPTION_RANGES = {
     'drums_punch_db': (0., 3.),
     'other_expand_strength': (0., 1.),
@@ -75,6 +97,51 @@ def validate_stem_options(options):
     return out
 
 
+def validate_task_options(task, options):
+    """Validate task controls before allocation and return normalized values."""
+    if options is None:
+        values = {}
+    elif isinstance(options, dict):
+        values = dict(options)
+    else:
+        raise ValueError(f'{task} extra_options must be a mapping')
+    if task in STEM_TASKS:
+        return validate_stem_options(values)
+    if task == 'gpu_smoke':
+        # Preserve the legacy smoke-test seam, including its old free-form
+        # iterations override (the worker default remains four iterations).
+        return values
+    if task == 'audiosr':
+        if values:
+            key = sorted(values)[0]
+            raise ValueError(f'audiosr does not accept neural declip option {key!r}')
+        return {}
+    if task != 'neural_declip':
+        raise ValueError(f'unsupported Colab task: {task!r}')
+
+    unknown = sorted(set(values) - set(NEURAL_OPTION_DEFAULTS))
+    if unknown:
+        raise ValueError(f'unknown neural_declip extra_options: {unknown}')
+    out = dict(NEURAL_OPTION_DEFAULTS)
+    if 'iterations' in values:
+        value = values['iterations']
+        if type(value) is not int or not 1 <= value <= 64:
+            raise ValueError(f'iterations must be an integer from 1 through 64, got {value!r}')
+        out['iterations'] = value
+    if 'clip_threshold' in values:
+        value = values['clip_threshold']
+        if (isinstance(value, bool) or type(value) not in (int, float)
+                or not .90 <= value <= .999):
+            raise ValueError(f'clip_threshold must be a finite number in [.90, .999], got {value!r}')
+        out['clip_threshold'] = float(value)
+    if 'n_fft' in values:
+        value = values['n_fft']
+        if type(value) is not int or value not in (1024, 2048, 4096):
+            raise ValueError(f'n_fft must be the integer 1024, 2048 or 4096, got {value!r}')
+        out['n_fft'] = value
+    return out
+
+
 def split_transfer(path, limit):
     """Split large artifacts for the Colab contents API; leave small ones as-is."""
     size = path.stat().st_size
@@ -112,13 +179,15 @@ def render_worker_script(*, task, input_filename=None, output_filename=None, ext
                 raise ValueError(f'invalid track filename: {name!r}')
         if not dest.endswith('.flac'):
             raise ValueError('expected .flac output filename')
-    options = extra_options or {}
-    if task in STEM_TASKS:
-        # Reject invalid stem recipe controls locally, before any VM allocation.
-        options = validate_stem_options(options)
+    # Reject invalid recipe controls locally, before any VM allocation. None
+    # means defaults; other non-mapping false-y values are still type errors.
+    options = validate_task_options(task, extra_options)
     cfg = json.dumps(dict(task=task, tracks=tracks, options=options,
                           pack_parts=pack_parts or [PACK_NAME]), sort_keys=True)
-    return Path(__file__).read_text(encoding='utf-8') + f'\nrun_worker(json.loads({cfg!r}))\n'
+    program = Path(__file__).read_text(encoding='utf-8') + f'\nrun_worker(json.loads({cfg!r}))\n'
+    if task == 'audiosr':
+        return _AUDIOSR_BOOTSTRAP + '\nrun_isolated_audiosr(' + repr(program) + ')\n'
+    return program
 
 
 def _sha256(path):
@@ -263,53 +332,157 @@ def _native_stems(mix, sr, model_sr, separate):
     return stems
 
 
-def _restore_album(task, tracks, scratch, out, F, options=None):
-    from rnext.dsp.album_profiler import pcm64, profile_track
-    from rnext.dsp.cascade_v3 import ENGINES, Recipe, album_plan, verify_output
+def _stem_proposal(mix, sr, model_sr, separate, opts):
+    """Separate and enhance one native-grid mix, preserving the dry residual."""
+    from rnext.dsp.cascade_v3 import ENGINES
     from rnext.dsp.clip_detector import detect_hard_clip_v2
-    from rnext.dsp.contour import true_peak_dbfs
     from rnext.dsp.sparse import ReconstructionRejected
 
-    opts = validate_stem_options(options)
-    model_sr, separate = _load_separator(task, scratch)
+    declip_row = None
+    if opts['declip_before_stems']:
+        # Repair hard clipping on the mix BEFORE separation so the model
+        # never sees clipped plateaus; the exact residual then preserves
+        # whatever the separator misses of the declipped waveform.
+        clip_mask, diagnosis = detect_hard_clip_v2(mix, sr, bits=24)
+        declip_row = {'engine': opts['declip_engine'], 'masked_samples': int(clip_mask.sum()),
+                      'applied': bool(clip_mask.any()),
+                      'track_confidence': float(diagnosis.get('track_confidence', 0.))}
+        if clip_mask.any():
+            try:
+                mix, repair_info = ENGINES[opts['declip_engine']](mix, sr, clip_mask)
+                declip_row['method'] = repair_info.get('method')
+            except ReconstructionRejected as exc:
+                # Delivery must not die with the enhancement: keep the
+                # original mix, exactly as if declip were disabled.
+                declip_row.update(applied=False, rejected=str(exc))
+    stems = _native_stems(mix, sr, model_sr, separate)
+    y = recombine_stems(mix, stems, lambda name, x: restore_stem(
+        name, x, sr, punch_db=opts['drums_punch_db'], expand_strength=opts['other_expand_strength']))
+    extra = {'pre_stem_declip': declip_row} if declip_row is not None else {}
+    return mix, y, extra
+
+
+def _load_audiosr():
+    """Load one AudioSR model and expose the package's mono float-waveform API."""
+    from audiosr import build_model, super_resolution
+    from scipy.io import wavfile
+
+    model = build_model(model_name='basic', device='cuda')
+
+    def infer(mono_path):
+        # AudioSR 0.0.7 peak-normalizes each centered input block to 0.5. Undo
+        # that block-local scaling so quiet songs and channels stay quiet.
+        rate, channel = wavfile.read(mono_path)
+        if rate != 48000 or channel.ndim != 1 or channel.dtype != np.float32:
+            raise ValueError('AudioSR scratch input must be mono float32 at 48000 Hz')
+        x = channel.astype(np.float64)
+        offset = x.mean(dtype=np.float64)
+        peak = float(np.max(np.abs(x - offset))) if len(x) else 0.
+        if not math.isfinite(peak):
+            raise ValueError('non-finite AudioSR input block')
+        if peak < 1e-12:
+            return x[None, None, :]
+        result = np.asarray(super_resolution(model, str(mono_path), seed=42, ddim_steps=50,
+                                             guidance_scale=3.5))
+        if result.dtype.kind != 'f':
+            raise ValueError(f'AudioSR returned non-floating dtype {result.dtype}')
+        result = result.astype(np.float64, copy=False)
+        return result * (2 * peak) + offset
+
+    return infer
+
+
+def _audiosr_proposal(mix, sr, infer, scratch):
+    """Enhance every channel independently on AudioSR's native 48 kHz grid."""
+    from scipy.io import wavfile
+    from scipy.signal import resample_poly
+
+    source_sample_rate = sr
+    source_frames = len(mix)
+    divisor = math.gcd(48000, sr)
+    ref = (resample_poly(mix, 48000 // divisor, sr // divisor, axis=0)
+           if sr != 48000 else mix)
+    if not len(ref):
+        raise ValueError('empty input track')
+    block = 491520      # 10.24 s, the model training context
+    overlap = 11520     # 0.24 s linear crossfade between block tails/heads
+    y = np.zeros((len(ref), ref.shape[1]), dtype=np.float64)
+    wav = scratch / 'channel.wav'
+    for channel in range(ref.shape[1]):
+        out = y[:, channel]
+        for start in range(0, len(ref), block - overlap):
+            stop = min(start + block, len(ref))
+            piece = np.ascontiguousarray(ref[start:stop, channel]).astype(np.float32)
+            wavfile.write(wav, 48000, piece)
+            try:
+                result = np.asarray(infer(wav), dtype=np.float64)
+            finally:
+                wav.unlink(missing_ok=True)
+            if result.ndim != 3 or result.shape[:2] != (1, 1):
+                raise ValueError(f'AudioSR returned invalid shape {result.shape}')
+            needed = stop - start
+            v = result[0, 0]
+            if len(v) < needed:
+                raise ValueError(f'AudioSR truncated output: {len(v)} < {needed}')
+            v = v[:needed]
+            if not np.isfinite(v).all():
+                raise ValueError('AudioSR returned non-finite samples')
+            if start:
+                n = min(overlap, needed)
+                w = np.arange(1, n + 1, dtype=np.float64) / (n + 1)
+                out[start:start+n] = (1-w) * out[start:start+n] + w * v[:n]
+                out[start+n:stop] = v[n:]
+            else:
+                out[:stop] = v
+            if stop == len(ref):
+                break
+    extra = dict(source_sample_rate=source_sample_rate, source_frames=source_frames,
+                 audiosr=dict(model='basic', native_sample_rate=48000, seed=42, ddim_steps=50,
+                              guidance_scale=3.5, block_frames=block, overlap_frames=overlap))
+    return ref, y, extra
+
+
+def _restore_album(task, tracks, scratch, out, F, options=None):
+    """Prepare all tracks once, apply one album gain, then verify strict PCM24."""
+    from rnext.dsp.album_profiler import pcm64, profile_track
+    from rnext.dsp.cascade_v3 import Recipe, album_plan, verify_output
+    from rnext.dsp.contour import true_peak_dbfs
+
+    opts = validate_task_options(task, options)
+    separate = infer = model_sr = None
+    if task in STEM_TASKS:
+        model_sr, separate = _load_separator(task, scratch)
+    elif task == 'audiosr':
+        infer = _load_audiosr()
+
     rows = {}
     for i, (source, dest) in enumerate(tracks):
-        print(f'[mr-colab] separating track {i + 1}/{len(tracks)}: {source}', flush=True)
+        print(f'[mr-colab] processing track {i + 1}/{len(tracks)}: {source}', flush=True)
         path = scratch / 'audio' / source
         mix, sr = F.decode_f32(str(path), channels=None, strict=True)
         mix = pcm64(mix, sr)
-        declip_row = None
-        if opts['declip_before_stems']:
-            # Repair hard clipping on the mix BEFORE separation so the model
-            # never sees clipped plateaus; the exact residual then preserves
-            # whatever the separator misses of the declipped waveform.
-            clip_mask, diagnosis = detect_hard_clip_v2(mix, sr, bits=24)
-            declip_row = {'engine': opts['declip_engine'], 'masked_samples': int(clip_mask.sum()),
-                          'applied': bool(clip_mask.any()),
-                          'track_confidence': float(diagnosis.get('track_confidence', 0.))}
-            if clip_mask.any():
-                try:
-                    mix, repair_info = ENGINES[opts['declip_engine']](mix, sr, clip_mask)
-                    declip_row['method'] = repair_info.get('method')
-                except ReconstructionRejected as exc:
-                    # Delivery must not die with the enhancement: keep the
-                    # original mix, exactly as if declip were disabled.
-                    declip_row.update(applied=False, rejected=str(exc))
-        stems = _native_stems(mix, sr, model_sr, separate)
-        y = recombine_stems(mix, stems, lambda name, x: restore_stem(
-            name, x, sr, punch_db=opts['drums_punch_db'], expand_strength=opts['other_expand_strength']))
-        del stems
-        rows[source] = dict(profile=profile_track(mix, sr), mode='stem_aware',
+        if task in STEM_TASKS:
+            ref, y, extra = _stem_proposal(mix, sr, model_sr, separate, opts)
+        elif task == 'neural_declip':
+            ref = mix
+            y, neural_meta = _gpu_spectral_declip(mix, sr, **opts)
+            extra = {'neural_declip': neural_meta}
+        else:
+            ref, y, extra = _audiosr_proposal(mix, sr, infer, scratch)
+            sr = 48000
+        y = np.asarray(y, dtype=np.float64)
+        if y.shape != ref.shape or not np.isfinite(y).all():
+            raise ValueError(f'{source}: invalid enhanced proposal shape or samples')
+        rows[source] = dict(profile=profile_track(ref, sr),
+                            mode='stem_aware' if task in STEM_TASKS else task,
                             pre_gain_tp_dbfs=true_peak_dbfs(y, sr),
                             pre_gain_max_step=float(np.max(abs(np.diff(y, axis=0)), initial=0.)),
-                            input_sha256=_sha256(path), output_name=dest)
-        if declip_row is not None:
-            rows[source]['pre_stem_declip'] = declip_row
+                            input_sha256=_sha256(path), output_name=dest, **extra)
         np.save(scratch / f'{i}.npy', y, allow_pickle=False)
         path.unlink()  # no longer need this VM copy once the proposal is on disk
-        del mix, y
+        del mix, ref, y
 
-    plan = album_plan(rows, Recipe(ceiling_dbtp=opts['ceiling_dbtp']))
+    plan = album_plan(rows, Recipe(ceiling_dbtp=opts['ceiling_dbtp']) if task in STEM_TASKS else Recipe())
     for i, (source, dest) in enumerate(tracks):
         row = rows[source]
         sr = row['profile']['sample_rate']
@@ -324,34 +497,59 @@ def _restore_album(task, tracks, scratch, out, F, options=None):
         row['delivery_qc'] = verify_output(pcm.astype(np.float64), rate, row, plan['ceiling_dbtp'])
         row['output_sha256'] = _sha256(target)
         row['output_bytes'] = target.stat().st_size
+        if task == 'audiosr':
+            # No intermediate model WAV is kept; this names the actual final delivery.
+            row['audiosr_output'] = dest
         split_transfer(target, TRANSFER_BYTES)
-    meta = dict(model='htdemucs_ft' if task == 'demucs' else task, stems=list(STEMS),
-                album_headroom=plan, tracks=rows)
-    if task == 'demucs':
-        meta['demucs_model'] = meta['model']
+
+    meta = dict(album_headroom=plan, tracks=rows)
+    if task in STEM_TASKS:
+        meta.update(model='htdemucs_ft' if task == 'demucs' else task, stems=list(STEMS))
+        if task == 'demucs':
+            meta['demucs_model'] = meta['model']
+    else:
+        meta['model'] = 'audiosr_basic' if task == 'audiosr' else task
     return meta
 
 
-def _gpu_spectral_declip(x, sr, iterations):
+def _gpu_spectral_declip(x, sr, iterations, clip_threshold=.985, n_fft=2048):
+    opts = validate_task_options('neural_declip', dict(iterations=iterations,
+                                                       clip_threshold=clip_threshold,
+                                                       n_fft=n_fft))
+    iterations = opts['iterations']
+    clip_threshold = opts['clip_threshold']
+    n_fft = opts['n_fft']
     torch, device = _require_cuda()
     t = torch.from_numpy(x.T.copy()).to(device=device, dtype=torch.float32)
-    mask = t.abs() >= .985
-    n_fft = min(2048, 1 << (t.shape[-1].bit_length() - 1))
+    mask = t.abs() >= clip_threshold
+    count = int(mask.sum())
+    meta = dict(iterations=iterations, clip_threshold=clip_threshold, n_fft=n_fft,
+                clipped_samples_detected=count, cuda_version=torch.version.cuda,
+                vram_gb=round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 2))
+    if not count:
+        return x, meta
+
+    fft = min(n_fft, 1 << (t.shape[-1].bit_length() - 1))
     restored = t
-    if n_fft >= 64:
-        window = torch.hann_window(n_fft, device=device)
-        for _ in range(max(1, iterations) if mask.any() else 1):
-            spec = torch.stft(restored, n_fft, window=window, return_complex=True)
-            if mask.any():
-                mag = spec.abs()
-                tau = torch.quantile(mag.flatten(1), .70, dim=-1)[:, None, None] * .15
-                spec = (mag-tau).clamp(min=0) * spec / (mag+1e-8)
-            recon = torch.istft(spec, n_fft, window=window, length=t.shape[-1])
-            restored = torch.where(mask, recon, t) if mask.any() else recon
-    return restored.cpu().numpy().T, dict(
-        iterations=iterations, clipped_samples_detected=int(mask.sum()), cuda_version=torch.version.cuda,
-        vram_gb=round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 2),
-    )
+    if fft >= 64:
+        window = torch.hann_window(fft, device=device)
+        for _ in range(iterations):
+            spec = torch.stft(restored, fft, window=window, return_complex=True)
+            mag = spec.abs()
+            flat = mag.flatten(1)
+            if flat.shape[-1] <= 2**24:
+                tau = torch.quantile(flat, .70, dim=-1)
+            else:
+                # torch.quantile rejects slices over 2**24 elements; the central
+                # order statistic is the same 70% large-bin level for these long
+                # full-song spectra.
+                k = max(1, round(.70 * (flat.shape[-1] - 1)) + 1)
+                tau = flat.kthvalue(k, dim=1).values
+            tau = tau[:, None, None] * .15
+            spec = (mag-tau).clamp(min=0) * spec / (mag+1e-8)
+            recon = torch.istft(spec, fft, window=window, length=t.shape[-1])
+            restored = torch.where(mask, recon, t)
+    return restored.cpu().numpy().T, meta
 
 
 def run_worker(cfg, content=Path('/content')):
@@ -362,11 +560,12 @@ def run_worker(cfg, content=Path('/content')):
     torch, _ = _require_cuda()
     start = time.monotonic()
     tracks, task = cfg['tracks'], cfg['task']
+    options = cfg.get('options') or {}
     out = content / 'mr_out'
     out.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=content) as tmp:
         scratch = Path(tmp)
-        if task in STEM_TASKS:
+        if task in ALBUM_TASKS:
             archive = content / PACK_NAME
             if len(cfg['pack_parts']) > 1:
                 join_transfer([content / name for name in cfg['pack_parts']], archive)
@@ -377,7 +576,7 @@ def run_worker(cfg, content=Path('/content')):
             archive.unlink()
             sys.path.insert(0, str(scratch))
             try:
-                meta = _restore_album(task, tracks, scratch, out, F, cfg['options'])
+                meta = _restore_album(task, tracks, scratch, out, F, options)
             finally:
                 sys.path.remove(str(scratch))
             if len(tracks) == 1:
@@ -386,22 +585,17 @@ def run_worker(cfg, content=Path('/content')):
                             input_sha256=row['input_sha256'], output_sha256=row['output_sha256'],
                             sample_rate=row['profile']['sample_rate'], channels=row['profile']['channels'],
                             num_frames=row['profile']['frames'])
+                if task == 'neural_declip':
+                    meta.update(row.get('neural_declip', {}))
+                elif task == 'audiosr':
+                    meta['audiosr_output'] = row['output_name']
         else:
             (source, dest), = tracks
             path = content / source
-            if task == 'audiosr':
-                if shutil.which('audiosr') is None:
-                    subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'audiosr'], check=True)
-                subprocess.run(['audiosr', '-i', str(path), '-s', str(scratch), '--device', 'cuda'], check=True)
-                produced, = scratch.rglob('*.wav')
-                y, sr = F.decode_f32(str(produced), channels=None, strict=True)
-                meta = dict(audiosr_output=produced.name)
-            else:
-                x, sr = F.decode_f32(str(path), channels=None, strict=True)
-                iters = int(cfg['options'].get('iterations', 4 if task == 'gpu_smoke' else 12))
-                y, meta = _gpu_spectral_declip(x, sr, iters)
-            ceiling = (1 - 2**-23) if task == 'audiosr' else .94
-            write_flac24(out / dest, y * (ceiling / max(ceiling, float(np.max(abs(y))))), sr)
+            x, sr = F.decode_f32(str(path), channels=None, strict=True)
+            iters = int(options.get('iterations', 4))
+            y, meta = _gpu_spectral_declip(x, sr, iters)
+            write_flac24(out / dest, y * (.94 / max(.94, float(np.max(abs(y))))), sr)
             meta.update(input_name=source, input_sha256=_sha256(path), output_name=dest,
                         output_sha256=_sha256(out / dest), sample_rate=sr,
                         channels=y.shape[1], num_frames=len(y))

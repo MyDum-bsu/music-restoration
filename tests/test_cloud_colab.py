@@ -648,7 +648,7 @@ def _worker_seams(task: str, loads: list[str], infer_calls: list[int]) -> dict:
 
         seams['_gpu_spectral_declip'] = declip
     elif task == 'audiosr':
-        def load_audiosr(scratch=None):
+        def load_audiosr():
             loads.append('audiosr')
 
             def infer(mono_path):
@@ -665,10 +665,10 @@ def _worker_seams(task: str, loads: list[str], infer_calls: list[int]) -> dict:
     return seams
 
 
-def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_bytes: int,
-                         seams: dict, cuda_calls: list[bool]) -> None:
+def _execute_bound_worker(program: str, vm: Path, monkeypatch, *, transfer_bytes: int,
+                          seams: dict, cuda_calls: list[bool]) -> None:
     monkeypatch.syspath_prepend(str(vm))
-    tree = ast.parse(Path(script_path).read_text())
+    tree = ast.parse(program)
     entry = tree.body.pop()
     ns = {}
     exec(compile(tree, '<worker>', 'exec'), ns)
@@ -684,6 +684,53 @@ def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_b
     ns.update(seams)
     ns['run_worker'].__defaults__ = (vm,)
     exec(compile(ast.Module(body=[entry], type_ignores=[]), '<entry>', 'exec'), ns)
+
+
+def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_bytes: int,
+                         seams: dict, cuda_calls: list[bool]) -> None:
+    program = Path(script_path).read_text()
+    tree = ast.parse(program)
+    entry = tree.body[-1]
+    isolated = None
+    if (isinstance(entry, ast.Expr) and isinstance(entry.value, ast.Call)
+            and isinstance(entry.value.func, ast.Name)
+            and entry.value.func.id == 'run_isolated_audiosr'
+            and len(entry.value.args) == 1 and isinstance(entry.value.args[0], ast.Constant)
+            and isinstance(entry.value.args[0].value, str)):
+        isolated = entry.value.args[0].value
+    if isolated is None:
+        _execute_bound_worker(program, vm, monkeypatch, transfer_bytes=transfer_bytes,
+                              seams=seams, cuda_calls=cuda_calls)
+        return
+
+    # Execute the real bootstrap, with only the OS process boundary faked. The
+    # fake uv command must carry the exact inner worker program through to the
+    # same offline seam execution used by the other tasks.
+    tree.body.pop()
+    ns = {}
+    exec(compile(tree, '<audiosr-bootstrap>', 'exec'), ns)
+    uv_calls = []
+
+    def fake_run(cmd, *args, **kwargs):
+        words = [str(part) for part in cmd]
+        uv_calls.append(words)
+        assert kwargs.get('check') is True
+        assert words[0] == '/fake-uv/uv'
+        assert words[1:4] == ['run', '--isolated', '--no-project']
+        assert words[4:6] == ['--python', '3.11']
+        pins = [words[i + 1] for i, word in enumerate(words[:-1]) if word == '--with']
+        for pin in ('audiosr==0.0.7', 'torch==2.8.0', 'torchaudio==2.8.0', 'torchvision==0.23.0'):
+            assert pin in pins
+        assert words[-3:-1] == ['python', '-c']
+        assert words[-1] == isolated
+        _execute_bound_worker(words[-1], vm, monkeypatch, transfer_bytes=transfer_bytes,
+                              seams=seams, cuda_calls=cuda_calls)
+        return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+    ns['shutil'] = SimpleNamespace(which=lambda name: '/fake-uv/uv' if name == 'uv' else None)
+    ns['subprocess'] = SimpleNamespace(run=fake_run)
+    exec(compile(ast.Module(body=[entry], type_ignores=[]), '<bootstrap-entry>', 'exec'), ns)
+    assert len(uv_calls) == 1
 
 
 def _offline_colab_cli(vm: Path, monkeypatch, seams: dict, cuda_calls: list[bool]):
