@@ -27,6 +27,53 @@ PACK_NAME = 'mr_album.zip'
 # colab upload/download use a single base64 JSON request, not streaming I/O.
 TRANSFER_BYTES = 16 * 1024 * 1024
 
+STEM_OPTION_DEFAULTS = {
+    'declip_before_stems': False,
+    'declip_engine': 'aspade_v2',
+    'drums_punch_db': 2.0,
+    'other_expand_strength': 0.35,
+    'ceiling_dbtp': -1.0,
+}
+_STEM_OPTION_RANGES = {
+    'drums_punch_db': (0., 3.),
+    'other_expand_strength': (0., 1.),
+    'ceiling_dbtp': (-6., -.1),
+}
+
+
+def validate_stem_options(options):
+    """Validate stem-job extra options and clamp numeric recipe controls.
+
+    Unknown keys, wrong types and non-finite numbers are rejected so mistakes
+    fail fast (locally, before any VM allocation); in-range numeric controls
+    are clamped to their documented delivery bounds.
+    """
+    if options is None:
+        return dict(STEM_OPTION_DEFAULTS)
+    if not isinstance(options, dict):
+        raise ValueError('stem extra_options must be a mapping')
+    unknown = sorted(set(options) - set(STEM_OPTION_DEFAULTS))
+    if unknown:
+        raise ValueError(f'unknown stem extra_options: {unknown}')
+    out = dict(STEM_OPTION_DEFAULTS)
+    if 'declip_before_stems' in options:
+        value = options['declip_before_stems']
+        if type(value) is not bool:
+            raise ValueError('declip_before_stems must be a boolean')
+        out['declip_before_stems'] = value
+    if 'declip_engine' in options:
+        value = options['declip_engine']
+        if value not in ('aspade_v2', 'sspew'):
+            raise ValueError(f"declip_engine must be 'aspade_v2' or 'sspew', got {value!r}")
+        out['declip_engine'] = value
+    for key, (low, high) in _STEM_OPTION_RANGES.items():
+        if key in options:
+            value = options[key]
+            if isinstance(value, bool) or type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError(f'{key} must be a finite number')
+            out[key] = float(min(high, max(low, value)))
+    return out
+
 
 def split_transfer(path, limit):
     """Split large artifacts for the Colab contents API; leave small ones as-is."""
@@ -65,7 +112,11 @@ def render_worker_script(*, task, input_filename=None, output_filename=None, ext
                 raise ValueError(f'invalid track filename: {name!r}')
         if not dest.endswith('.flac'):
             raise ValueError('expected .flac output filename')
-    cfg = json.dumps(dict(task=task, tracks=tracks, options=extra_options or {},
+    options = extra_options or {}
+    if task in STEM_TASKS:
+        # Reject invalid stem recipe controls locally, before any VM allocation.
+        options = validate_stem_options(options)
+    cfg = json.dumps(dict(task=task, tracks=tracks, options=options,
                           pack_parts=pack_parts or [PACK_NAME]), sort_keys=True)
     return Path(__file__).read_text(encoding='utf-8') + f'\nrun_worker(json.loads({cfg!r}))\n'
 
@@ -115,7 +166,7 @@ def recombine_stems(mix, stems, transform):
     return restored_sum + residual
 
 
-def restore_stem(name, x, sr):
+def restore_stem(name, x, sr, *, punch_db=2.0, expand_strength=0.35):
     from scipy.signal import lfilter
     from rnext.dsp.multiband_expand import expand
 
@@ -123,7 +174,7 @@ def restore_stem(name, x, sr):
         return x  # No time-varying vocal gain, gating, or compression.
     if name == 'drums':
         # Compare a stereo-linked fast envelope to the recent sustain. Only
-        # increase attacks, capped at +2 dB regardless of separator leakage.
+        # increase attacks, capped at punch_db regardless of separator leakage.
         level = np.max(np.abs(x), axis=1)
 
         def envelope(seconds):
@@ -131,8 +182,8 @@ def restore_stem(name, x, sr):
             return lfilter([1-a], [1., -a], level, zi=[a * level[0]])[0]
 
         contrast = envelope(.002) / np.maximum(envelope(.060), 1e-6)
-        return x * (1 + np.clip((contrast - 1) * .12, 0, 10**.1 - 1))[:, None]
-    return expand(x, x, sr, strength=.35)
+        return x * (1 + np.clip((contrast - 1) * .12, 0, 10**(punch_db / 20) - 1))[:, None]
+    return expand(x, x, sr, strength=expand_strength)
 
 
 def _load_separator(task, scratch):
@@ -212,11 +263,14 @@ def _native_stems(mix, sr, model_sr, separate):
     return stems
 
 
-def _restore_album(task, tracks, scratch, out, F):
+def _restore_album(task, tracks, scratch, out, F, options=None):
     from rnext.dsp.album_profiler import pcm64, profile_track
-    from rnext.dsp.cascade_v3 import Recipe, album_plan, verify_output
+    from rnext.dsp.cascade_v3 import ENGINES, Recipe, album_plan, verify_output
+    from rnext.dsp.clip_detector import detect_hard_clip_v2
     from rnext.dsp.contour import true_peak_dbfs
+    from rnext.dsp.sparse import ReconstructionRejected
 
+    opts = validate_stem_options(options)
     model_sr, separate = _load_separator(task, scratch)
     rows = {}
     for i, (source, dest) in enumerate(tracks):
@@ -224,18 +278,38 @@ def _restore_album(task, tracks, scratch, out, F):
         path = scratch / 'audio' / source
         mix, sr = F.decode_f32(str(path), channels=None, strict=True)
         mix = pcm64(mix, sr)
+        declip_row = None
+        if opts['declip_before_stems']:
+            # Repair hard clipping on the mix BEFORE separation so the model
+            # never sees clipped plateaus; the exact residual then preserves
+            # whatever the separator misses of the declipped waveform.
+            clip_mask, diagnosis = detect_hard_clip_v2(mix, sr, bits=24)
+            declip_row = {'engine': opts['declip_engine'], 'masked_samples': int(clip_mask.sum()),
+                          'applied': bool(clip_mask.any()),
+                          'track_confidence': float(diagnosis.get('track_confidence', 0.))}
+            if clip_mask.any():
+                try:
+                    mix, repair_info = ENGINES[opts['declip_engine']](mix, sr, clip_mask)
+                    declip_row['method'] = repair_info.get('method')
+                except ReconstructionRejected as exc:
+                    # Delivery must not die with the enhancement: keep the
+                    # original mix, exactly as if declip were disabled.
+                    declip_row.update(applied=False, rejected=str(exc))
         stems = _native_stems(mix, sr, model_sr, separate)
-        y = recombine_stems(mix, stems, lambda name, x: restore_stem(name, x, sr))
+        y = recombine_stems(mix, stems, lambda name, x: restore_stem(
+            name, x, sr, punch_db=opts['drums_punch_db'], expand_strength=opts['other_expand_strength']))
         del stems
         rows[source] = dict(profile=profile_track(mix, sr), mode='stem_aware',
                             pre_gain_tp_dbfs=true_peak_dbfs(y, sr),
                             pre_gain_max_step=float(np.max(abs(np.diff(y, axis=0)), initial=0.)),
                             input_sha256=_sha256(path), output_name=dest)
+        if declip_row is not None:
+            rows[source]['pre_stem_declip'] = declip_row
         np.save(scratch / f'{i}.npy', y, allow_pickle=False)
         path.unlink()  # no longer need this VM copy once the proposal is on disk
         del mix, y
 
-    plan = album_plan(rows, Recipe())
+    plan = album_plan(rows, Recipe(ceiling_dbtp=opts['ceiling_dbtp']))
     for i, (source, dest) in enumerate(tracks):
         row = rows[source]
         sr = row['profile']['sample_rate']
@@ -303,7 +377,7 @@ def run_worker(cfg, content=Path('/content')):
             archive.unlink()
             sys.path.insert(0, str(scratch))
             try:
-                meta = _restore_album(task, tracks, scratch, out, F)
+                meta = _restore_album(task, tracks, scratch, out, F, cfg['options'])
             finally:
                 sys.path.remove(str(scratch))
             if len(tracks) == 1:

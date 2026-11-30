@@ -142,7 +142,8 @@ def blind_pack(variants, numbers, out, scratch):
     write_json(private / 'answer_key.json', answers)
 
 
-def process_album(run, album, scratch, *, gpu_stem=None, runner=subprocess.run):
+def process_album(run, album, scratch, *, gpu_stem=None, runner=subprocess.run,
+                  colab_auth='auto', colab_gpu='L4', min_cu=None, declip_before_stems=False):
     from scripts import spectrum_report
 
     orig, restored = run / 'orig', run / 'restored'
@@ -185,6 +186,8 @@ def process_album(run, album, scratch, *, gpu_stem=None, runner=subprocess.run):
         task = {'htdemucs_ft': 'demucs', 'bs_roformer': 'bs_roformer'}[gpu_stem]
         colab_runner.run_colab_job(colab_runner.ColabJobConfig(
             input_path=orig, out_dir=gpu_out, task=task, timeout_s=6 * 3600,
+            gpu=colab_gpu, auth=colab_auth, min_cu=min_cu,
+            extra_options={'declip_before_stems': True} if declip_before_stems else {},
         ), runner=runner)
         release['candidates'][GPU_CANDIDATE] = gpu_out.name
     if masters:
@@ -224,7 +227,8 @@ def process_album(run, album, scratch, *, gpu_stem=None, runner=subprocess.run):
 
 
 def run_pipeline(kind, source, *, album=None, work_dir=None, remote_base=None,
-                 runner=subprocess.run, downloader=None, gpu_stem=None):
+                 runner=subprocess.run, downloader=None, gpu_stem=None,
+                 colab_auth='auto', colab_gpu='L4', min_cu=None, declip_before_stems=False):
     """Intake, restore, evaluate, and verify one dated run; return its local path."""
     if not source:
         raise ValueError('empty intake source')
@@ -257,7 +261,9 @@ def run_pipeline(kind, source, *, album=None, work_dir=None, remote_base=None,
         else:
             torrent_intake.intake_album(source, run, kind=kind, downloader=downloader)
         if gpu_stem:
-            process_album(run, album, scratch, gpu_stem=gpu_stem, runner=runner)
+            process_album(run, album, scratch, gpu_stem=gpu_stem, runner=runner,
+                          colab_auth=colab_auth, colab_gpu=colab_gpu, min_cu=min_cu,
+                          declip_before_stems=declip_before_stems)
         else:
             process_album(run, album, scratch)
     drive.push_album(run, remote_base=remote_base, dry_run=False, runner=runner)
@@ -273,12 +279,25 @@ def main(argv=None):
     parser.add_argument('--work-dir', type=Path, help='override MR_WORK_DIR')
     parser.add_argument('--gpu-stem', nargs='?', const='htdemucs_ft', choices=('htdemucs_ft', 'bs_roformer'),
                         help='add a Colab stem-aware Arena candidate (default model: htdemucs_ft)')
+    parser.add_argument('--colab-auth', choices=colab_runner.VALID_AUTHS, default='auto',
+                        help="Colab CLI auth strategy; 'auto' uses MR_COLAB_AUTH, then the oauth2 "
+                             "token cache, then adc (default: auto)")
+    parser.add_argument('--colab-gpu', choices=colab_runner.VALID_GPUS, default=colab_runner.DEFAULT_GPU,
+                        help=f'Colab GPU tier (default: {colab_runner.DEFAULT_GPU})')
+    parser.add_argument('--min-cu', type=float, default=None,
+                        help='fail before VM allocation unless the compute-unit balance is at least this value')
+    parser.add_argument('--declip-before-stems', action='store_true',
+                        help='repair hard clipping on the mix before stem separation')
     args = parser.parse_args(argv)
+    if (args.min_cu is not None or args.declip_before_stems) and not args.gpu_stem:
+        parser.error('--min-cu and --declip-before-stems require --gpu-stem')
     kind, source = next((key, value) for key, value in [('gdrive', args.gdrive_in),
                         ('torrent', args.torrent), ('magnet', args.magnet), ('local', args.local_in)]
                         if value is not None)
     try:
-        run = run_pipeline(kind, source, album=args.album, work_dir=args.work_dir, gpu_stem=args.gpu_stem)
+        run = run_pipeline(kind, source, album=args.album, work_dir=args.work_dir, gpu_stem=args.gpu_stem,
+                           colab_auth=args.colab_auth, colab_gpu=args.colab_gpu, min_cu=args.min_cu,
+                           declip_before_stems=args.declip_before_stems)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, arena.EvalError) as exc:
         parser.exit(1, f'cloud_restore_album: {exc}\n')
     print(f'Verified {run} -> {drive.build_remote_uri("runs/" + run.name)}')

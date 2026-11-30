@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import re
 import secrets
@@ -48,15 +49,67 @@ from rnext.cloud.metrics import (
 )
 
 VALID_GPUS = ("T4", "L4", "G4", "A100", "H100")
-VALID_AUTHS = ("adc", "oauth2")
+VALID_AUTHS = ("adc", "oauth2", "auto")
 DEFAULT_GPU = "L4"
 DEFAULT_AUTH = "adc"
 SUPPORTED_AUDIO_EXT = {".wav", ".flac", ".aiff", ".mp3", ".m4a", ".ogg", ".opus"}
 _UNLABELLED_SESSION_RE = re.compile(r"(?:^|\s|\|)\[?\?\]?(?:\s|\||$)", re.MULTILINE)
+_CU_BALANCE_RE = re.compile(r"Current balance:\s*(\d+(?:\.\d+)?)\s*compute units")
 
 
 class ColabError(RuntimeError):
     """Raised when Colab configuration, execution, verification, or teardown fails."""
+
+
+def resolve_colab_auth(auth: str, *, token_path: Path | None = None) -> str:
+    """Resolve ``auth`` to a concrete ``colab`` CLI strategy (``adc`` or ``oauth2``).
+
+    Explicit ``adc``/``oauth2`` pass through unchanged. ``"auto"`` first honors the
+    ``MR_COLAB_AUTH`` environment override (when set to a valid concrete strategy),
+    then selects ``oauth2`` when the colab-cli OAuth token cache file exists, and
+    otherwise falls back to ``adc``. Only the token file's existence is checked —
+    its contents are never read, parsed, or logged.
+    """
+    if auth not in VALID_AUTHS:
+        raise ColabError(f"unsupported auth strategy {auth!r}; expected one of {VALID_AUTHS}")
+    if auth != "auto":
+        return auth
+    env = os.environ.get("MR_COLAB_AUTH", "").strip()
+    if env and env != "auto":
+        if env not in VALID_AUTHS:
+            raise ColabError(f"invalid MR_COLAB_AUTH value {env!r}; expected one of {VALID_AUTHS}")
+        return env
+    path = token_path if token_path is not None else (Path.home() / ".config" / "colab-cli" / "token.json")
+    return "oauth2" if path.is_file() else "adc"
+
+
+def query_compute_units(
+    *,
+    auth: str = DEFAULT_AUTH,
+    colab_bin: str | None = None,
+    session_config: Path | None = None,
+    runner: Any = subprocess.run,
+) -> float:
+    """Return the account compute-unit balance parsed from ``colab usage`` stdout.
+
+    Headless OS keyring warnings on stderr are ignored: only stdout is parsed.
+    """
+    bin_path = find_colab_bin(colab_bin)
+    if not bin_path:
+        raise ColabError("colab CLI not found")
+    cmd = [bin_path]
+    if session_config is not None:
+        cmd.extend(["--config", str(session_config)])
+    cmd.extend(["--auth", resolve_colab_auth(auth), "usage"])
+    proc = runner(cmd, capture_output=True, text=True)
+    if int(proc.returncode) != 0:
+        stderr = (getattr(proc, "stderr", "") or "")[-400:]
+        raise ColabError(f"colab usage failed (exit {proc.returncode}): {stderr}")
+    stdout = getattr(proc, "stdout", "") or ""
+    match = _CU_BALANCE_RE.search(stdout)
+    if not match:
+        raise ColabError(f"could not parse compute-unit balance from colab usage stdout: {stdout[-200:]!r}")
+    return float(match.group(1))
 
 
 @dataclass(frozen=True)
@@ -78,6 +131,7 @@ class ColabJobConfig:
     colab_bin: str | None = None
     rclone_bin: str | None = None
     extra_options: dict[str, Any] = field(default_factory=dict)
+    min_cu: float | None = None
 
 
 @dataclass(frozen=True)
@@ -200,8 +254,13 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
         raise ColabError(f"unsupported GPU {config.gpu!r}; expected one of {VALID_GPUS}")
     if config.auth not in VALID_AUTHS:
         raise ColabError(f"unsupported auth strategy {config.auth!r}; expected one of {VALID_AUTHS}")
+    auth = resolve_colab_auth(config.auth)
     if config.timeout_s < 0:
         raise ColabError(f"timeout_s must be >= 0, got {config.timeout_s}")
+    if config.min_cu is not None:
+        if (isinstance(config.min_cu, bool) or type(config.min_cu) not in (int, float)
+                or not math.isfinite(config.min_cu) or config.min_cu < 0):
+            raise ColabError(f"min_cu must be a finite non-negative number, got {config.min_cu!r}")
 
     input_path = Path(config.input_path).expanduser().resolve()
     stem_job = config.task in STEM_TASKS
@@ -250,7 +309,7 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
         raise ColabError(
             "colab CLI not found (checked --colab-bin, MR_COLAB_BIN, PATH, ~/.local/bin/colab)"
         )
-    base = [colab_bin or "colab", "--config", str(session_state_path), "--auth", config.auth]
+    base = [colab_bin or "colab", "--config", str(session_state_path), "--auth", auth]
 
     new_cmd = [*base, "new", "--session", session, "--gpu", config.gpu]
     if config.high_mem:
@@ -303,7 +362,7 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
     return ColabJobPlan(
         task=config.task,
         gpu=config.gpu,
-        auth=config.auth,
+        auth=auth,
         session=session,
         input_path=str(input_path),
         output_filename=output_filename,
@@ -335,14 +394,17 @@ def check_active_sessions(
     cmd = [bin_path]
     if session_config is not None:
         cmd.extend(["--config", str(session_config)])
-    cmd.extend(["--auth", auth, "sessions"])
+    cmd.extend(["--auth", resolve_colab_auth(auth), "sessions"])
     proc = runner(cmd, capture_output=True, text=True)
     combined = ((getattr(proc, "stdout", "") or "") + "\n" + (getattr(proc, "stderr", "") or "")).strip()
     if int(proc.returncode) != 0:
         raise ColabError(f"colab sessions failed (exit {proc.returncode}): {combined[-400:]}")
+    # Server-side session verification parses stdout only: headless OS keyring
+    # warnings on stderr must never affect presence/absence decisions.
+    stdout = (getattr(proc, "stdout", "") or "").strip()
     no_active = bool(re.fullmatch(r'(?:\[colab\]\s*)?No active sessions(?: found on server)?\.?',
-                                  (proc.stdout or '').strip(), re.IGNORECASE))
-    return no_active, combined
+                                  stdout, re.IGNORECASE))
+    return no_active, stdout
 
 
 def _read_allocated_endpoint(session_config: Path, session: str) -> str | None:
@@ -395,6 +457,10 @@ def ensure_session_stopped(
     """Confirm ``session`` (and ``endpoint_id``) is stopped; return ``False`` on CLI error or active VM."""
     bin_path = find_colab_bin(colab_bin)
     if not bin_path:
+        return False
+    try:
+        auth = resolve_colab_auth(auth)
+    except ColabError:
         return False
     try:
         no_active, text = check_active_sessions(
@@ -624,9 +690,27 @@ def run_colab_job(
         with worker_script_path.open('x', encoding='utf-8') as fh:
             fh.write(worker_source)
 
+        cu_before = cu_after = None
+        if config.min_cu is not None:
+            # Fail fast BEFORE `colab new`: an insufficient balance must never allocate a VM.
+            cu_before = query_compute_units(
+                auth=plan.auth, colab_bin=plan.post_check_cmd[0],
+                session_config=session_state_path, runner=runner,
+            )
+            if cu_before < config.min_cu:
+                raise ColabError(
+                    f"insufficient compute units: balance {cu_before} < required min_cu "
+                    f"{config.min_cu}; no VM allocated"
+                )
+
         attempted = True
         colab_meta = _execute_plan(plan, pack_parts, transfer_dir, runner)
         sessions_clean = None if plan.keep_session else True
+        if config.min_cu is not None:
+            cu_after = query_compute_units(
+                auth=plan.auth, colab_bin=plan.post_check_cmd[0],
+                session_config=session_state_path, runner=runner,
+            )
 
         for output in outputs:
             if not output.is_file():
@@ -666,6 +750,8 @@ def run_colab_job(
                 output_paths=[*outputs, worker_report_path], metrics_before=metrics_before,
                 metrics_after=metrics_after, colab_metadata=colab_meta, drive_uri=drive_uri,
             )
+        if config.min_cu is not None:
+            manifest.update(cu_before=cu_before, cu_after=cu_after, cu_delta=cu_before - cu_after)
         write_manifest(manifest_path, manifest)
 
         drive_transfers: list[DriveTransferResult] = []

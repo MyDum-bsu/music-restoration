@@ -26,6 +26,7 @@ from rnext.cloud.colab_runner import (
     check_active_sessions,
     run_colab_job,
 )
+from rnext.cloud.colab_worker import STEM_TASKS
 from rnext.cloud.drive import DriveError
 from rnext.cloud.metrics import MetricsError
 
@@ -38,8 +39,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--input", type=Path, help="Local input audio file (WAV/FLAC/etc.).")
     p.add_argument("--out-dir", type=Path, help="Local output directory for restored audio and manifest.json.")
     p.add_argument("--task", choices=VALID_TASKS, default="gpu_smoke", help="Restoration task (default: gpu_smoke).")
-    p.add_argument("--gpu", choices=VALID_GPUS, default=DEFAULT_GPU, help=f"Colab GPU tier (default: {DEFAULT_GPU}).")
-    p.add_argument("--auth", choices=VALID_AUTHS, default=DEFAULT_AUTH, help=f"Colab CLI auth strategy (default: {DEFAULT_AUTH}).")
+    p.add_argument("--colab-gpu", "--gpu", dest="gpu", choices=VALID_GPUS, default=DEFAULT_GPU,
+                   help=f"Colab GPU tier (default: {DEFAULT_GPU}).")
+    p.add_argument("--colab-auth", "--auth", dest="auth", choices=VALID_AUTHS, default=DEFAULT_AUTH,
+                   help=f"Colab CLI auth strategy; 'auto' uses MR_COLAB_AUTH, then the oauth2 token "
+                        f"cache, then adc (default: {DEFAULT_AUTH}).")
     p.add_argument("--session", default=None, help="Optional Colab session name.")
     p.add_argument("--timeout", type=float, default=600.0, help="Inactivity timeout in seconds (default: 600).")
     p.add_argument("--high-mem", action="store_true", help="Request high-RAM Colab machine.")
@@ -49,6 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--drive-remote", default=None, help="Override rclone remote base (default: MR_RCLONE_REMOTE or gdrive:darkfactory-storage/music-restoration).")
     p.add_argument("--colab-bin", default=None, help="Optional path to colab CLI executable.")
     p.add_argument("--rclone-bin", default=None, help="Optional path to rclone executable.")
+    p.add_argument("--min-cu", type=float, default=None,
+                   help="Fail before VM allocation unless the compute-unit balance is at least this value.")
+    p.add_argument("--declip-before-stems", action="store_true",
+                   help="Repair hard clipping on the mix before stem separation (stem tasks only).")
     p.add_argument("--check-sessions", action="store_true", help="Check active Colab sessions and exit (0 if 0 active, 1 otherwise).")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
     return p
@@ -69,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if not args.input or not args.out_dir:
             parser.error("--input and --out-dir are required unless --check-sessions is set")
+        if args.declip_before_stems and args.task not in STEM_TASKS:
+            parser.error("--declip-before-stems requires a stem task (demucs or bs_roformer)")
 
         cfg = ColabJobConfig(
             input_path=args.input,
@@ -85,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
             drive_remote_base=args.drive_remote,
             colab_bin=args.colab_bin,
             rclone_bin=args.rclone_bin,
+            extra_options={"declip_before_stems": True} if args.declip_before_stems else {},
+            min_cu=args.min_cu,
         )
         res = run_colab_job(cfg)
     except (ColabError, DriveError, MetricsError, ValueError) as exc:
