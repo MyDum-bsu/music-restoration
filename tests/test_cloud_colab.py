@@ -686,27 +686,18 @@ def _execute_bound_worker(program: str, vm: Path, monkeypatch, *, transfer_bytes
     exec(compile(ast.Module(body=[entry], type_ignores=[]), '<entry>', 'exec'), ns)
 
 
-def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_bytes: int,
-                         seams: dict, cuda_calls: list[bool]) -> None:
-    program = Path(script_path).read_text()
+def _audiosr_worker_program(program: str) -> str:
     tree = ast.parse(program)
-    entry = tree.body[-1]
-    isolated = None
-    if (isinstance(entry, ast.Expr) and isinstance(entry.value, ast.Call)
-            and isinstance(entry.value.func, ast.Name)
-            and entry.value.func.id == 'run_isolated_audiosr'
-            and len(entry.value.args) == 1 and isinstance(entry.value.args[0], ast.Constant)
-            and isinstance(entry.value.args[0].value, str)):
-        isolated = entry.value.args[0].value
-    if isolated is None:
-        _execute_bound_worker(program, vm, monkeypatch, transfer_bytes=transfer_bytes,
-                              seams=seams, cuda_calls=cuda_calls)
-        return
+    entry = tree.body.pop()
+    assert isinstance(entry, ast.Expr) and isinstance(entry.value, ast.Call)
+    assert isinstance(entry.value.func, ast.Name) and entry.value.func.id == 'run_isolated_audiosr'
+    inner, = entry.value.args
+    assert isinstance(inner, ast.Constant) and isinstance(inner.value, str)
+    isolated = inner.value
 
     # Execute the real bootstrap, with only the OS process boundary faked. The
-    # fake uv command must carry the exact inner worker program through to the
-    # same offline seam execution used by the other tasks.
-    tree.body.pop()
+    # fake uv command must carry the exact inner worker program across the
+    # isolation boundary unchanged.
     ns = {}
     exec(compile(tree, '<audiosr-bootstrap>', 'exec'), ns)
     uv_calls = []
@@ -723,17 +714,25 @@ def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_b
             assert pin in pins
         assert words[-3:-1] == ['python', '-c']
         assert words[-1] == isolated
-        _execute_bound_worker(words[-1], vm, monkeypatch, transfer_bytes=transfer_bytes,
-                              seams=seams, cuda_calls=cuda_calls)
         return SimpleNamespace(returncode=0, stdout='', stderr='')
 
     ns['shutil'] = SimpleNamespace(which=lambda name: '/fake-uv/uv' if name == 'uv' else None)
     ns['subprocess'] = SimpleNamespace(run=fake_run)
     exec(compile(ast.Module(body=[entry], type_ignores=[]), '<bootstrap-entry>', 'exec'), ns)
     assert len(uv_calls) == 1
+    return uv_calls[0][-1]
 
 
-def _offline_colab_cli(vm: Path, monkeypatch, seams: dict, cuda_calls: list[bool]):
+def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, task: str, transfer_bytes: int,
+                         seams: dict, cuda_calls: list[bool]) -> None:
+    program = script_path.read_text()
+    if task == 'audiosr':
+        program = _audiosr_worker_program(program)
+    _execute_bound_worker(program, vm, monkeypatch, transfer_bytes=transfer_bytes,
+                          seams=seams, cuda_calls=cuda_calls)
+
+
+def _offline_colab_cli(vm: Path, monkeypatch, seams: dict, cuda_calls: list[bool], *, task: str):
     from rnext.cloud import colab_runner
 
     calls, commands = [], []
@@ -746,7 +745,7 @@ def _offline_colab_cli(vm: Path, monkeypatch, seams: dict, cuda_calls: list[bool
             shutil.copyfile(cmd[-2], vm / Path(cmd[-1]).name)
         elif stage == 'exec':
             _run_rendered_worker(Path(cmd[cmd.index('-f') + 1]), vm, monkeypatch,
-                                 transfer_bytes=colab_runner.TRANSFER_BYTES,
+                                 task=task, transfer_bytes=colab_runner.TRANSFER_BYTES,
                                  seams=seams, cuda_calls=cuda_calls)
         elif stage == 'download':
             shutil.copyfile(vm / Path(cmd[-2]).relative_to('/content'), cmd[-1])
@@ -784,7 +783,7 @@ def test_album_worker_delivers_native_pcm24_after_one_album_gain(tmp_path, monke
 
     loads, infer_calls, cuda_calls = [], [], []
     _install_offline_inference_guard(monkeypatch)
-    cli, calls = _offline_colab_cli(vm, monkeypatch, _worker_seams(task, loads, infer_calls), cuda_calls)
+    cli, calls = _offline_colab_cli(vm, monkeypatch, _worker_seams(task, loads, infer_calls), cuda_calls, task=task)
     extra_options = {'iterations': 3, 'clip_threshold': .999, 'n_fft': 1024} if task == 'neural_declip' else {}
 
     if kind == 'album' and task in ('neural_declip', 'audiosr'):
