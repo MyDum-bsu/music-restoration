@@ -730,8 +730,13 @@ def test_cli_gpu_arm_reaches_arena(tmp_path, monkeypatch):
     monkeypatch.setattr(spectrum_report, 'main', lambda args: 0)
     monkeypatch.setenv('MR_STATE_DIR', str(tmp_path / 'state'))
     work = tmp_path / 'work'
-    assert pipeline.main(['--local-in', str(source), '--work-dir', str(work), '--gpu-stem']) == 0
+    assert pipeline.main(['--local-in', str(source), '--work-dir', str(work), '--gpu-stem',
+                          '--colab-auth', 'oauth2', '--colab-gpu', 'T4', '--min-cu', '25',
+                          '--declip-before-stems']) == 0
     assert len(calls) == 1 and calls[0].task == 'demucs'
+    cfg = calls[0]
+    assert cfg.auth == 'oauth2' and cfg.gpu == 'T4' and cfg.min_cu == 25.
+    assert cfg.extra_options.get('declip_before_stems') is True
     run, = (work / 'runs').iterdir()
     summary = run / 'arena' / 'summary.json'
     release, = json.loads(summary.read_text())['releases']
@@ -784,3 +789,364 @@ def test_cloud_modules_have_no_hardcoded_machine_paths() -> None:
         text = path.read_text(encoding="utf-8")
         assert "/home/" not in text, f"hardcoded /home/ path in {path}"
         assert "/media/" not in text, f"hardcoded /media/ path in {path}"
+
+
+# ---------- MR-COLAB-01: auth resolution, CU budget guard, stem recipe controls ----------
+
+
+def test_resolve_colab_auth_auto_detection_env_override_and_explicit_passthrough(tmp_path, monkeypatch):
+    from rnext.cloud import colab_runner
+
+    monkeypatch.delenv('MR_COLAB_AUTH', raising=False)
+    token = tmp_path / 'token.json'
+    assert colab_runner.resolve_colab_auth('adc') == 'adc'
+    assert colab_runner.resolve_colab_auth('oauth2') == 'oauth2'
+    # Without a token cache file, auto falls back to adc.
+    assert colab_runner.resolve_colab_auth('auto', token_path=token) == 'adc'
+    # Garbage contents must never be read or parsed: existence alone selects oauth2.
+    token.write_text('not json, definitely not a token', encoding='utf-8')
+    assert colab_runner.resolve_colab_auth('auto', token_path=token) == 'oauth2'
+    # MR_COLAB_AUTH steers only 'auto'; explicit strategies pass through untouched.
+    monkeypatch.setenv('MR_COLAB_AUTH', 'adc')
+    assert colab_runner.resolve_colab_auth('auto', token_path=token) == 'adc'
+    assert colab_runner.resolve_colab_auth('oauth2') == 'oauth2'
+    monkeypatch.setenv('MR_COLAB_AUTH', 'oauth2')
+    assert colab_runner.resolve_colab_auth('auto', token_path=tmp_path / 'absent') == 'oauth2'
+    assert colab_runner.resolve_colab_auth('adc') == 'adc'
+    with pytest.raises(ColabError, match='unsupported auth'):
+        colab_runner.resolve_colab_auth('kerberos')
+    monkeypatch.setenv('MR_COLAB_AUTH', 'bogus')
+    with pytest.raises(ColabError, match='MR_COLAB_AUTH'):
+        colab_runner.resolve_colab_auth('auto', token_path=token)
+
+
+def test_build_plan_resolves_auto_auth_without_touching_token_contents(tmp_path, monkeypatch):
+    monkeypatch.delenv('MR_COLAB_AUTH', raising=False)
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    wav = _make_wav(tmp_path / 'synth.wav', dur_s=.5)
+    cfg = ColabJobConfig(input_path=wav, out_dir=tmp_path / 'out', task='gpu_smoke', auth='auto', dry_run=True)
+    plan = build_colab_job_plan(cfg)
+    assert plan.auth == 'adc'
+    cache = tmp_path / '.config' / 'colab-cli'
+    cache.mkdir(parents=True)
+    (cache / 'token.json').write_text('garbage contents', encoding='utf-8')
+    plan = build_colab_job_plan(cfg)
+    assert plan.auth == 'oauth2'
+    assert plan.post_check_cmd[-3:] == ['--auth', 'oauth2', 'sessions']
+    create = next(s for s in plan.steps if s.stage == 'create_session')
+    assert create.cmd[create.cmd.index('--auth') + 1] == 'oauth2'
+
+
+def test_query_compute_units_parses_balance_and_ignores_keyring_stderr():
+    from rnext.cloud import colab_runner
+
+    seen = []
+
+    def runner(cmd, **kwargs):
+        seen.append(list(cmd))
+        return SimpleNamespace(
+            returncode=0,
+            stdout='[colab] Current balance: 2751.52 compute units\n',
+            stderr='WARNING keyring.backends: headless OS keyring unavailable\n',
+        )
+
+    balance = colab_runner.query_compute_units(auth='adc', colab_bin='/bin/true', runner=runner)
+    assert balance == pytest.approx(2751.52)
+    cmd, = seen
+    assert cmd[-1] == 'usage'
+    assert cmd[cmd.index('--auth') + 1] == 'adc'
+
+    def failing(cmd, **kwargs):
+        return SimpleNamespace(returncode=1, stdout='', stderr='auth error')
+
+    with pytest.raises(ColabError, match='colab usage failed'):
+        colab_runner.query_compute_units(auth='adc', colab_bin='/bin/true', runner=failing)
+
+    def noise(cmd, **kwargs):
+        return SimpleNamespace(returncode=0, stdout='no balance line here', stderr='')
+
+    with pytest.raises(ColabError, match='compute-unit balance'):
+        colab_runner.query_compute_units(auth='adc', colab_bin='/bin/true', runner=noise)
+
+
+def test_sessions_confirmation_parses_stdout_only_and_tolerates_keyring_stderr():
+    # Keyring noise on stderr mentioning the session name must not block teardown confirmation.
+    def runner(cmd, **kwargs):
+        if 'sessions' in cmd:
+            return SimpleNamespace(returncode=0, stdout='[other-vm] Hardware: T4  RUNNING',
+                                   stderr='keyring error while reading mr-mine credentials')
+        return SimpleNamespace(returncode=0, stdout='stopped', stderr='')
+
+    assert ensure_session_stopped('mr-mine', colab_bin='/bin/true', runner=runner) is True
+
+
+def test_min_cu_validation_rejects_bad_values(tmp_path):
+    wav = _make_wav(tmp_path / 'synth.wav', dur_s=.5)
+    for bad in (-1., float('nan'), float('inf'), '100'):
+        with pytest.raises(ColabError, match='min_cu'):
+            build_colab_job_plan(ColabJobConfig(input_path=wav, out_dir=tmp_path / 'out',
+                                                task='gpu_smoke', dry_run=True, min_cu=bad))
+
+
+def test_min_cu_fails_fast_before_vm_allocation(tmp_path):
+    wav = _make_wav(tmp_path / 'synth.wav', dur_s=4.)
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(list(cmd))
+        if 'usage' in cmd:
+            return SimpleNamespace(returncode=0, stdout='Current balance: 42.5 compute units', stderr='')
+        return SimpleNamespace(returncode=0, stdout='No active sessions found on server.', stderr='')
+
+    with pytest.raises(ColabError, match='compute units'):
+        run_colab_job(
+            ColabJobConfig(input_path=wav, out_dir=tmp_path / 'out', task='gpu_smoke',
+                           colab_bin='/bin/true', min_cu=100.),
+            runner=runner,
+        )
+    usages = [c for c in calls if 'usage' in c]
+    assert len(usages) == 1
+    assert '--config' in usages[0]
+    assert not any('new' in c for c in calls)
+    assert not (tmp_path / 'out' / 'manifest.json').exists()
+
+
+def test_min_cu_records_cu_before_after_delta_in_manifest(tmp_path):
+    wav = _make_wav(tmp_path / 'synth.wav', dur_s=4.)
+    out_dir = tmp_path / 'out'
+    input_sha = sha256_file(wav)
+    balances = iter((500., 487.25))
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(list(cmd))
+        if 'usage' in cmd:
+            return SimpleNamespace(returncode=0, stdout=f'Current balance: {next(balances)} compute units',
+                                   stderr='keyring headless warning')
+        if 'download' in cmd and cmd[-1].endswith(SMOKE_OUTPUT):
+            _download_flac(cmd[-1])
+            return SimpleNamespace(returncode=0, stdout='ok', stderr='')
+        if 'download' in cmd and cmd[-1].endswith('worker_report.json'):
+            out_sha = sha256_file(out_dir / SMOKE_OUTPUT)
+            Path(cmd[-1]).write_text(json.dumps({
+                'task': 'gpu_smoke', 'status': 'ok', 'gpu_name': 'Tesla T4', 'cuda_available': True,
+                'input_sha256': input_sha, 'output_sha256': out_sha,
+            }), encoding='utf-8')
+            return SimpleNamespace(returncode=0, stdout='ok', stderr='')
+        if 'sessions' in cmd:
+            return SimpleNamespace(returncode=0, stdout='[colab] No active sessions found on server.', stderr='')
+        return SimpleNamespace(returncode=0, stdout='ok', stderr='')
+
+    res = run_colab_job(
+        ColabJobConfig(input_path=wav, out_dir=out_dir, task='gpu_smoke', colab_bin='/bin/true', min_cu=100.),
+        runner=runner,
+    )
+    assert res.executed
+    usages = [i for i, c in enumerate(calls) if 'usage' in c]
+    assert len(usages) == 2
+    # The pre-flight balance check ran before the VM was allocated; the post-run one after.
+    news = [i for i, c in enumerate(calls) if 'new' in c]
+    assert len(news) == 1 and usages[0] < news[0] < usages[1]
+    assert res.manifest['cu_before'] == pytest.approx(500.)
+    assert res.manifest['cu_after'] == pytest.approx(487.25)
+    assert res.manifest['cu_delta'] == pytest.approx(12.75)
+    on_disk = json.loads((out_dir / 'manifest.json').read_text(encoding='utf-8'))
+    assert on_disk['cu_delta'] == pytest.approx(12.75)
+
+
+def test_validate_stem_options_defaults_clamps_and_rejections():
+    from rnext.cloud import colab_worker
+
+    defaults = colab_worker.validate_stem_options(None)
+    assert defaults == {
+        'declip_before_stems': False,
+        'declip_engine': 'aspade_v2',
+        'drums_punch_db': 2.0,
+        'other_expand_strength': 0.35,
+        'ceiling_dbtp': -1.0,
+    }
+    clamped = colab_worker.validate_stem_options(
+        {'drums_punch_db': 9., 'other_expand_strength': -2., 'ceiling_dbtp': -20.})
+    assert clamped['drums_punch_db'] == 3.
+    assert clamped['other_expand_strength'] == 0.
+    assert clamped['ceiling_dbtp'] == -6.
+    clamped_hi = colab_worker.validate_stem_options({'other_expand_strength': 4., 'ceiling_dbtp': -.001})
+    assert clamped_hi['other_expand_strength'] == 1.
+    assert clamped_hi['ceiling_dbtp'] == pytest.approx(-.1)
+    for bad in ({'declip_engine': 'kernel'}, {'unknown_knob': 1}, {'declip_before_stems': 'yes'},
+                {'drums_punch_db': 'loud'}, {'declip_engine': 'current_snapshot'},
+                {'ceiling_dbtp': float('nan')}):
+        with pytest.raises(ValueError):
+            colab_worker.validate_stem_options(bad)
+
+
+def test_render_worker_script_embeds_validated_stem_options():
+    src = render_worker_script(task='demucs', input_filename='a.wav', output_filename='a.flac',
+                               extra_options={'declip_before_stems': True, 'drums_punch_db': 99.})
+    assert '"declip_before_stems": true' in src
+    assert '"drums_punch_db": 3.0' in src
+    with pytest.raises(ValueError):
+        render_worker_script(task='demucs', input_filename='a.wav', output_filename='a.flac',
+                             extra_options={'declip_engine': 'bogus'})
+
+
+def test_invalid_stem_extra_options_fail_before_vm_allocation(tmp_path):
+    album = tmp_path / 'album'
+    album.mkdir()
+    _make_wav(album / '01.wav', dur_s=.1)
+    calls = []
+
+    def runner(cmd, **kwargs):
+        calls.append(list(cmd))
+        return SimpleNamespace(returncode=0, stdout='No active sessions found on server.', stderr='')
+
+    with pytest.raises((ValueError, ColabError)):
+        run_colab_job(
+            ColabJobConfig(album, tmp_path / 'out', task='demucs', colab_bin='/bin/true',
+                           extra_options={'declip_engine': 'bogus'}),
+            runner=runner,
+        )
+    assert not any('new' in c for c in calls)
+
+
+def test_restore_stem_honors_punch_and_expand_recipe_controls():
+    from rnext.cloud.colab_worker import restore_stem
+
+    sr = 16000
+    t = np.arange(sr) / sr
+    gate = np.where(t % .25 < .035, 1., .1)
+    sig = .1 * (np.sin(2*np.pi*100*t) + np.sin(2*np.pi*3600*t)) * gate
+    x = np.column_stack((sig, .8 * sig))
+    # Zero punch: drums pass through unchanged.
+    np.testing.assert_array_equal(restore_stem('drums', x, sr, punch_db=0.), x)
+    # The +3 dB cap boosts transients more than the default +2 dB cap.
+    assert abs(restore_stem('drums', x, sr, punch_db=3.)).max() > abs(restore_stem('drums', x, sr)).max()
+    # Zero expand strength: bass/other pass through unchanged.
+    np.testing.assert_allclose(restore_stem('other', x, sr, expand_strength=0.), x, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(restore_stem('bass', x, sr, expand_strength=0.), x, atol=1e-12, rtol=0)
+    # Vocals stay untouched regardless of recipe controls.
+    np.testing.assert_array_equal(restore_stem('vocals', x, sr, punch_db=3., expand_strength=1.), x)
+
+
+def test_pre_stem_declip_repairs_clipped_mix_before_separation(tmp_path, monkeypatch):
+    from rnext import features as F
+    from rnext.cloud import colab_worker
+    from rnext.dsp.album_profiler import pcm64
+    from rnext.dsp.cascade_v3 import ENGINES
+    from rnext.dsp.clip_detector import detect_hard_clip_v2
+
+    sr = 8000
+    t = np.arange(4 * sr) / sr
+    sig = np.clip(.8 * np.sin(2 * np.pi * 220 * t), -.5, .5)
+    x = np.column_stack((sig, sig))
+
+    def run_once(options):
+        scratch = tmp_path / 'scratch'
+        out = tmp_path / 'out'
+        for path in (scratch, out):
+            if path.exists():
+                shutil.rmtree(path)
+            path.mkdir()
+        (scratch / 'audio').mkdir()
+        src = scratch / 'audio' / '01 clipped.flac'
+        write_flac24(src, x, sr)
+        # Decode the exact bytes the worker will decode, before the run unlinks the source.
+        decoded, rate = F.decode_f32(str(src), channels=None, strict=True)
+        captured = {}
+
+        def fake_load(task, scratch_dir):
+            def separate(stereo):
+                captured['peak'] = float(abs(stereo).max())
+                z = np.zeros_like(stereo)
+                return {'vocals': stereo.copy(), 'drums': z, 'bass': z.copy(), 'other': z.copy()}
+            return sr, separate
+
+        monkeypatch.setattr(colab_worker, '_load_separator', fake_load)
+        meta = colab_worker._restore_album('demucs', [('01 clipped.flac', '01 clipped.flac')],
+                                           scratch, out, F, options)
+        return meta, captured, out, decoded, rate
+
+    # Control: without the option the separator sees the clipped plateau as-is.
+    meta0, cap0, _, _, _ = run_once(None)
+    assert cap0['peak'] == pytest.approx(.5, abs=2e-3)
+    assert 'pre_stem_declip' not in meta0['tracks']['01 clipped.flac']
+
+    # Enabled: hard clipping is repaired BEFORE separation, so the separator
+    # input overshoots the .5 clip level and the report records the repair.
+    meta, cap, out, decoded, rate = run_once({'declip_before_stems': True})
+    row = meta['tracks']['01 clipped.flac']
+    info = row['pre_stem_declip']
+    assert info['engine'] == 'aspade_v2'
+    assert info['masked_samples'] > 0
+    assert cap['peak'] > .55
+
+    # Exact-residual delivery with identity separation: the output IS the declipped
+    # mix times the album gain, within one 24-bit LSB after the FLAC round trip.
+    mix = pcm64(decoded, rate)
+    mask, _diagnosis = detect_hard_clip_v2(mix, rate, bits=24)
+    assert mask.any()
+    expected, _repair = ENGINES['aspade_v2'](mix, rate, mask)
+    gain = 10 ** (meta['album_headroom']['album_gain_db'] / 20)
+    delivered, rate2 = F.decode_f32(str(out / '01 clipped.flac'), channels=None, strict=True)
+    assert rate2 == rate and delivered.shape == expected.shape
+    assert np.max(abs(delivered - expected * gain)) <= 1. / 8388608
+    # And the declipped delivery differs from the clipped input: repair actually happened.
+    assert np.max(abs(delivered - mix.astype(np.float64) * gain)) > 1e-3
+
+
+def test_thin_cli_colab_auth_gpu_min_cu_and_declip_flags(tmp_path):
+    wav = _make_wav(tmp_path / 'cli_flags.wav', dur_s=.5)
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / 'scripts' / 'colab_restore.py'),
+            '--input', str(wav),
+            '--out-dir', str(tmp_path / 'out'),
+            '--task', 'demucs',
+            '--colab-auth', 'oauth2',
+            '--colab-gpu', 'T4',
+            '--min-cu', '5',
+            '--declip-before-stems',
+            '--dry-run',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data['plan']['auth'] == 'oauth2'
+    assert data['plan']['gpu'] == 'T4'
+
+    # The declip flag is meaningless for non-stem tasks: fail fast instead of ignoring it.
+    proc2 = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / 'scripts' / 'colab_restore.py'),
+            '--input', str(wav),
+            '--out-dir', str(tmp_path / 'out2'),
+            '--task', 'gpu_smoke',
+            '--declip-before-stems',
+            '--dry-run',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc2.returncode == 2
+
+    # Backward-compatible --auth/--gpu spellings still work.
+    proc3 = subprocess.run(
+        [
+            sys.executable,
+            str(REPO / 'scripts' / 'colab_restore.py'),
+            '--input', str(wav),
+            '--out-dir', str(tmp_path / 'out3'),
+            '--task', 'gpu_smoke',
+            '--auth', 'adc',
+            '--gpu', 'T4',
+            '--dry-run',
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc3.returncode == 0, proc3.stderr
+    assert json.loads(proc3.stdout)['plan']['auth'] == 'adc'

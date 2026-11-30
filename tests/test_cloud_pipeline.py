@@ -386,3 +386,48 @@ def test_real_audio_through_verified_push(tmp_path, remote, pcm_codec, monkeypat
     assert (public / item['files']['X']).read_bytes() == (public / item['files'][key['X']]).read_bytes()
     assert not (public / 'answer_key.json').exists() and 'labels' not in item
     assert 'listening preference' in (uploaded / 'REPORT.md').read_text()
+
+
+# ---------- MR-COLAB-01: colab CLI forwarding through the album pipeline ----------
+
+
+def test_gpu_stem_colab_flags_require_gpu_stem(tmp_path, capsys):
+    src = tmp_path / 'Album'
+    src.mkdir()
+    for extra in (['--min-cu', '10'], ['--declip-before-stems']):
+        with pytest.raises(SystemExit) as error:
+            pipeline.main(['--local-in', str(src), '--work-dir', str(tmp_path / 'w'), *extra])
+        assert error.value.code == 2
+        assert 'require --gpu-stem' in capsys.readouterr().err
+    assert not (tmp_path / 'w').exists()
+
+
+def test_run_pipeline_forwards_colab_options_to_process_album(tmp_path, remote, monkeypatch):
+    src = tmp_path / 'Album'
+    src.mkdir()
+    (src / '01.flac').write_bytes(b'x')
+    captured = []
+
+    def process(run, album, scratch, **kwargs):
+        captured.append(kwargs)
+        (run / 'REPORT.md').write_text('# Done')
+
+    monkeypatch.setattr(pipeline, 'process_album', process)
+    pipeline.run_pipeline('local', str(src), runner=remote, gpu_stem='htdemucs_ft',
+                          colab_auth='oauth2', colab_gpu='T4', min_cu=25., declip_before_stems=True)
+    kwargs, = captured
+    assert kwargs['gpu_stem'] == 'htdemucs_ft'
+    assert kwargs['colab_auth'] == 'oauth2'
+    assert kwargs['colab_gpu'] == 'T4'
+    assert kwargs['min_cu'] == 25.
+    assert kwargs['declip_before_stems'] is True
+
+    # Defaults: auto auth resolution, L4 tier, no budget floor, no pre-stem declip.
+    captured.clear()
+    pipeline.run_pipeline('local', str(src), runner=remote, work_dir=tmp_path / 'w2',
+                          album='Second', gpu_stem='bs_roformer')
+    kwargs, = captured
+    assert kwargs['colab_auth'] == 'auto'
+    assert kwargs['colab_gpu'] == 'L4'
+    assert kwargs['min_cu'] is None
+    assert kwargs['declip_before_stems'] is False
