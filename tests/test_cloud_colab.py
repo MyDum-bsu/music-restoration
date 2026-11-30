@@ -593,82 +593,265 @@ def test_separator_input_stays_float32_with_double_precision_resampling(monkeypa
     assert _native_stems(mix, 48000, 44100, separate)['vocals'].shape == mix.shape
 
 
-@pytest.mark.parametrize('task', ['demucs', 'bs_roformer'])
-def test_album_worker_delivers_native_pcm24_after_one_album_gain(tmp_path, monkeypatch, task):
-    """Run the rendered worker and both transfer boundaries; fake only Colab/CUDA inference."""
-    from rnext import features as F
+def _tone_flac(path: Path, rate: int, amplitudes: tuple[float, ...], frames: int = 5341) -> None:
+    pcm = np.sin(np.arange(frames) * 811 * 2 * np.pi / rate)
+    write_flac24(path, np.column_stack([gain * pcm for gain in amplitudes]), rate)
 
+
+def _write_worker_fixture_album(album: Path, task: str) -> list[Path]:
+    specs = (((24000, (.2,)), (48000, (.98, -.686))) if task == 'audiosr'
+             else ((12000, (.2,)), (48000, (.98, .98))))
+    tracks = []
+    for i, (rate, amplitudes) in enumerate(specs, 1):
+        dest = album / f'{i:02} Title.flac'
+        _tone_flac(dest, rate, amplitudes)
+        tracks.append(dest)
+    return tracks
+
+
+def _install_offline_inference_guard(monkeypatch) -> None:
+    real_run = subprocess.run
+
+    def guarded_run(cmd, *args, **kwargs):
+        words = [str(part) for part in cmd] if isinstance(cmd, (list, tuple)) else [str(cmd)]
+        executable = Path(words[0]).name.lower() if words else ''
+        pip_install = len(words) >= 3 and words[1] == '-m' and words[2] == 'pip'
+        if executable == 'audiosr' or executable.startswith('pip') or pip_install:
+            raise AssertionError('offline worker test must use explicit model seams, not hidden installs/CLI inference')
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, 'run', guarded_run)
+
+
+def _worker_seams(task: str, loads: list[str], infer_calls: list[int]) -> dict:
+    def forbidden_separator(*args, **kwargs):
+        raise AssertionError(f'{task} must not load a stem separator')
+
+    seams = {'_load_separator': forbidden_separator}
+    if task in ('demucs', 'bs_roformer'):
+        def load(which, scratch):
+            loads.append(which)
+            # A stem estimate deliberately inconsistent with the source: only the
+            # dry residual can reconstruct the remainder. Vocals must not pump.
+            def separate(stereo):
+                assert stereo.dtype == np.float32
+                return {k: stereo * (.7 if k == 'vocals' else 0.)
+                        for k in ('bass', 'drums', 'other', 'vocals')}
+            return 44100, separate
+
+        seams['_load_separator'] = load
+    elif task == 'neural_declip':
+        def declip(x, sr, iterations, clip_threshold=.985, n_fft=2048):
+            assert (iterations, clip_threshold, n_fft) == (3, .999, 1024)
+            return x, {'iterations': iterations, 'clip_threshold': clip_threshold,
+                       'n_fft': n_fft, 'clipped_samples_detected': 0}
+
+        seams['_gpu_spectral_declip'] = declip
+    elif task == 'audiosr':
+        def load_audiosr(scratch=None):
+            loads.append('audiosr')
+
+            def infer(mono_path):
+                import scipy.io
+
+                rate, x = scipy.io.wavfile.read(mono_path)
+                assert rate == 48000 and x.ndim == 1 and x.dtype == np.float32
+                infer_calls.append(len(x))
+                return np.pad(x, (0, 128))[None, None, :]
+
+            return infer
+
+        seams['_load_audiosr'] = load_audiosr
+    return seams
+
+
+def _run_rendered_worker(script_path: Path, vm: Path, monkeypatch, *, transfer_bytes: int,
+                         seams: dict, cuda_calls: list[bool]) -> None:
+    monkeypatch.syspath_prepend(str(vm))
+    tree = ast.parse(Path(script_path).read_text())
+    entry = tree.body.pop()
+    ns = {}
+    exec(compile(tree, '<worker>', 'exec'), ns)
+    ns['TRANSFER_BYTES'] = transfer_bytes
+    torch = SimpleNamespace(__version__='mock', version=SimpleNamespace(cuda='mock'),
+                            cuda=SimpleNamespace(get_device_name=lambda n: 'offline'))
+
+    def require_cuda():
+        cuda_calls.append(True)
+        return torch, None
+
+    ns['_require_cuda'] = require_cuda
+    ns.update(seams)
+    ns['run_worker'].__defaults__ = (vm,)
+    exec(compile(ast.Module(body=[entry], type_ignores=[]), '<entry>', 'exec'), ns)
+
+
+def _offline_colab_cli(vm: Path, monkeypatch, seams: dict, cuda_calls: list[bool]):
     from rnext.cloud import colab_runner
-    # Force both multipart directions on one backend, without large fixtures.
-    if task == 'bs_roformer':
-        monkeypatch.setattr(colab_runner, 'TRANSFER_BYTES', 4096)
-    album, vm, out = (tmp_path / name for name in ('album', 'content', 'candidate'))
-    album.mkdir()
-    vm.mkdir()
-    for i, rate in enumerate((12000, 48000), 1):
-        # Different native grids; the second track forces album attenuation.
-        pcm = (.2 if i == 1 else .98) * np.sin(np.arange(5341) * 811 * 2 * np.pi / rate)
-        write_flac24(album / f'{i:02} Title.flac', np.tile(pcm[:, None], (1, i)), rate)
 
-    calls = []
-    loads = []
-    def load(which, scratch):
-        loads.append(which)
-        # A stem estimate deliberately inconsistent with the source: only the
-        # dry residual can reconstruct the remainder. Vocals must not pump.
-        def separate(stereo):
-            assert stereo.dtype == np.float32
-            return {k: stereo * (.7 if k == 'vocals' else 0.)
-                    for k in ('bass', 'drums', 'other', 'vocals')}
-        return 44100, separate
+    calls, commands = [], []
 
     def cli(cmd, **_):
         stage = cmd[5]
         calls.append(stage)
+        commands.append(list(cmd))
         if stage == 'upload':
             shutil.copyfile(cmd[-2], vm / Path(cmd[-1]).name)
         elif stage == 'exec':
-            monkeypatch.syspath_prepend(str(vm))
-            tree = ast.parse(Path(cmd[cmd.index('-f') + 1]).read_text())
-            entry = tree.body.pop()
-            ns = {}
-            exec(compile(tree, '<worker>', 'exec'), ns)
-            ns['TRANSFER_BYTES'] = colab_runner.TRANSFER_BYTES
-            ns['_load_separator'] = load
-            ns['_require_cuda'] = lambda: (SimpleNamespace(__version__='mock', cuda=SimpleNamespace(
-                get_device_name=lambda n: 'offline')), None)
-            ns['run_worker'].__defaults__ = (vm,)
-            exec(compile(ast.Module(body=[entry], type_ignores=[]), '<entry>', 'exec'), ns)
+            _run_rendered_worker(Path(cmd[cmd.index('-f') + 1]), vm, monkeypatch,
+                                 transfer_bytes=colab_runner.TRANSFER_BYTES,
+                                 seams=seams, cuda_calls=cuda_calls)
         elif stage == 'download':
             shutil.copyfile(vm / Path(cmd[-2]).relative_to('/content'), cmd[-1])
         return SimpleNamespace(returncode=0, stdout='[colab] No active sessions found on server.', stderr='')
 
-    result = run_colab_job(ColabJobConfig(album, out, task=task, colab_bin='/bin/true'), runner=cli)
+    cli.commands = commands
+    return cli, calls
+
+
+@pytest.mark.parametrize('task,kind', [
+    ('demucs', 'album'), ('bs_roformer', 'album'),
+    ('neural_declip', 'album'), ('neural_declip', 'file'),
+    ('audiosr', 'album'), ('audiosr', 'file'),
+])
+def test_album_worker_delivers_native_pcm24_after_one_album_gain(tmp_path, monkeypatch, task, kind):
+    """Run the rendered worker and both transfer boundaries; fake only Colab/CUDA inference."""
+    from scipy.signal import resample_poly
+    from rnext import features as F
+    from rnext.cloud import colab_runner
+
+    # Force both multipart directions on packed album backends, without large fixtures.
+    if kind == 'album' and task in ('bs_roformer', 'neural_declip', 'audiosr'):
+        monkeypatch.setattr(colab_runner, 'TRANSFER_BYTES', 4096)
+    source_root, vm, out = (tmp_path / name for name in ('source', 'content', 'candidate'))
+    source_root.mkdir()
+    vm.mkdir()
+    if kind == 'album':
+        tracks = _write_worker_fixture_album(source_root, task)
+        input_path = source_root
+    else:
+        source = source_root / '03 Loud Title.flac'
+        _tone_flac(source, 48000, (.98, -.686), frames=int(48000 * 3.3))
+        tracks = [source]
+        input_path = source
+
+    loads, infer_calls, cuda_calls = [], [], []
+    _install_offline_inference_guard(monkeypatch)
+    cli, calls = _offline_colab_cli(vm, monkeypatch, _worker_seams(task, loads, infer_calls), cuda_calls)
+    extra_options = {'iterations': 3, 'clip_threshold': .999, 'n_fft': 1024} if task == 'neural_declip' else {}
+
+    if kind == 'album' and task in ('neural_declip', 'audiosr'):
+        from scripts import colab_restore
+
+        captured = []
+
+        def dispatch(cfg):
+            result = run_colab_job(cfg, runner=cli)
+            captured.append((cfg, result))
+            return result
+
+        monkeypatch.setattr(colab_restore, 'run_colab_job', dispatch)
+        argv = ['--input', str(input_path), '--out-dir', str(out), '--task', task,
+                '--colab-bin', '/bin/true', '--emit-arena-manifest']
+        if task == 'neural_declip':
+            argv += ['--iterations', '3', '--clip-threshold', '.999', '--n-fft', '1024']
+        assert colab_restore.main(argv) == 0
+        (cfg, result), = captured
+        assert cfg.extra_options == extra_options
+    else:
+        result = run_colab_job(
+            ColabJobConfig(input_path, out, task=task, colab_bin='/bin/true', extra_options=extra_options),
+            runner=cli,
+        )
+
     assert result.sessions_clean_after and calls[-2:] == ['stop', 'sessions']
-    assert calls.count('new') == calls.count('exec') == len(loads) == 1 and loads == [task]
-    if task == 'bs_roformer':
-        assert calls.count('upload') > 2 and calls.count('download') > 3
+    assert calls.count('new') == calls.count('exec') == 1
+    assert loads == ([task] if task in ('demucs', 'bs_roformer', 'audiosr') else [])
+    assert cuda_calls
+    if task == 'audiosr':
+        assert len(infer_calls) == (3 if kind == 'album' else 2)  # one inference per channel
+    uploads = [cmd for cmd in cli.commands if cmd[5] == 'upload']
+    if kind == 'file':
+        assert len(uploads) == 2
+        assert Path(uploads[-1][-2]).name == uploads[-1][-1].rsplit('/', 1)[-1] == 'mr_album.zip'
+    elif task in ('bs_roformer', 'neural_declip', 'audiosr'):
+        assert calls.count('upload') > 2 and calls.count('download') > len(tracks) + 1
+
     report = result.manifest['colab_metadata']
     gain = 10 ** (report['album_headroom']['album_gain_db'] / 20)
     assert 0 < gain < 1
-    for path in album.iterdir():
-        dest = out / path.name
+    for path in tracks:
+        output_name = path.name if kind == 'album' else f'{path.stem}_{task}.flac'
+        dest = out / output_name
         assert dest.read_bytes()[:4] == b'fLaC'
         assert F.ffprobe_audio(str(dest))['bps'] == 24
-        mix, sr = F.decode_f32(str(path), channels=None)
-        pcm, rate = F.decode_f32(str(dest), channels=None)
-        assert rate == sr and pcm.shape == mix.shape
-        assert np.max(abs(pcm - mix.astype(np.float64) * gain)) <= 1./8388608
+        row = report['tracks'][path.name]
+        assert row['output_name'] == output_name
+        assert row['input_sha256'] == sha256_file(path)
+        assert row['output_sha256'] == sha256_file(dest)
+        assert row['output_bytes'] == dest.stat().st_size
+        mix, sr = F.decode_f32(str(path), channels=None, strict=True)
+        pcm, decoded_rate = F.decode_f32(str(dest), channels=None, strict=True)
+        expected = mix.astype(np.float64)
+        expected_rate = sr
+        if task == 'audiosr':
+            expected = resample_poly(expected, 2, 1, axis=0) if sr == 24000 else expected
+            expected_rate = 48000
+        assert decoded_rate == expected_rate and pcm.shape == expected.shape
+        assert np.max(abs(pcm - expected * gain)) <= 1. / 8388608
+        assert np.isfinite(pcm).all()
         assert np.any((pcm * 8388608).astype(np.int32) % 256 != 0)  # not PCM16 padded to 24
-        assert report['tracks'][path.name]['delivery_qc']['tp_dbfs'] <= -1
+        assert row['delivery_qc']['tp_dbfs'] <= -1
+
+    if kind == 'file':
+        dest = out / f'{tracks[0].stem}_{task}.flac'
+        assert result.output_audio_path == str(dest)
+        assert report['input_sha256'] == sha256_file(tracks[0])
+        assert report['output_sha256'] == sha256_file(dest)
+        pcm, decoded_rate = F.decode_f32(str(dest), channels=None, strict=True)
+        assert report['sample_rate'] == decoded_rate
+        assert report['channels'] == pcm.shape[1]
+        assert report['num_frames'] == len(pcm)
+        assert result.manifest['input']['sha256'] == sha256_file(tracks[0])
+        output_entry = next(row for row in result.manifest['outputs'] if row['name'] == dest.name)
+        assert output_entry['sha256'] == sha256_file(dest)
+        assert result.manifest['metrics_before'] is not None
+        assert result.manifest['metrics_after'] is not None
+        assert result.manifest['metrics_delta'] is not None
+        assert result.manifest['metrics_after']['artifacts']['passed'] is True
+    else:
+        assert result.output_audio_path is None
+
+    if kind == 'album' and task in ('neural_declip', 'audiosr'):
+        from scripts import eval_vs_masters as arena
+
+        receipt = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+        for key in ('task', 'gpu', 'session', 'drive_uri', 'colab_metadata', 'sessions_clean_after'):
+            assert key in receipt
+        assert receipt['task'] == task and receipt['colab_metadata']['status'] == 'ok'
+        assert 'releases' in receipt
+        _seed, plans = arena.load_manifest(out / 'manifest.json')
+        plan, = plans
+        candidate = f'ours_gpu_{task}'
+        assert set(plan['sides']) == {'orig', 'source_baseline', candidate}
+        assert plan['masters'] == ['source_baseline'] and plan['candidates'] == [candidate]
+        assert plan['sides'][candidate] != plan['sides']['orig']
+        indexes = {side: arena.index_side(root, side, plan['release'])
+                   for side, root in plan['sides'].items()}
+        assert set(indexes['orig']) == set(indexes['source_baseline']) == set(indexes[candidate]) == {1, 2}
+        for number, source_path in enumerate(tracks, 1):
+            assert indexes['orig'][number].read_bytes() == source_path.read_bytes()
+            assert indexes['source_baseline'][number].read_bytes() == source_path.read_bytes()
+            assert indexes[candidate][number].read_bytes() == (out / source_path.name).read_bytes()
 
 
+@pytest.mark.parametrize('task', ['demucs', 'neural_declip', 'audiosr'])
 @pytest.mark.parametrize('exception_stage,listing', [
     ('new', 'No active sessions found on server.'),
     ('stop', 'No active sessions found on server.'),
     ('exec', '[some-other-vm] Hardware: L4'),
 ])
-def test_album_teardown_always_checks_server(tmp_path, exception_stage, listing):
+def test_album_teardown_always_checks_server(tmp_path, exception_stage, listing, task):
     paths, calls = [], []
     _make_wav(tmp_path / '01.wav', dur_s=.01)
 
@@ -683,7 +866,7 @@ def test_album_teardown_always_checks_server(tmp_path, exception_stage, listing)
     try:
         expected = OSError if exception_stage == 'new' else ColabError
         with pytest.raises(expected):
-            run_colab_job(ColabJobConfig(tmp_path, tmp_path / 'out', task='demucs', colab_bin='/bin/true'),
+            run_colab_job(ColabJobConfig(tmp_path, tmp_path / 'out', task=task, colab_bin='/bin/true'),
                           runner=cli)
         assert calls.count('new') == 1 and calls[-2:] == ['stop', 'sessions']
         if exception_stage == 'exec':
@@ -702,6 +885,155 @@ def test_invalid_album_never_allocates(tmp_path):
         (tmp_path / name).touch()
     with pytest.raises(ColabError, match='conflicting album output names'):
         run_colab_job(cfg, runner=pytest.fail)
+
+
+@pytest.mark.parametrize('task', ['neural_declip', 'audiosr'])
+def test_neural_and_audiosr_album_dry_run_plans_are_packed_and_refuse_keep_session(tmp_path, task):
+    album = tmp_path / 'album'
+    album.mkdir()
+    _make_wav(album / '01 First.wav', dur_s=.1)
+    _make_wav(album / '02 Second.wav', dur_s=.1)
+
+    plan = build_colab_job_plan(ColabJobConfig(album, tmp_path / 'out', task=task, dry_run=True))
+    stages = [step.stage for step in plan.steps]
+    assert stages == ['create_session', 'upload_features', 'upload_album', 'exec_worker',
+                      'download_report', 'download_audio', 'download_audio', 'stop_session']
+    assert stages.count('create_session') == stages.count('exec_worker') == 1
+    assert plan.output_filename is None
+    assert [dest for _, dest in plan.tracks] == ['01 First.flac', '02 Second.flac']
+    assert stages.index('download_report') < stages.index('download_audio')
+    with pytest.raises(ColabError, match='verified teardown'):
+        build_colab_job_plan(ColabJobConfig(album, tmp_path / 'out2', task=task,
+                                            keep_session=True, dry_run=True))
+
+
+def test_neural_declip_option_validation_happens_before_allocation(tmp_path):
+    wav = _make_wav(tmp_path / 'input.wav', dur_s=.1)
+
+    def cfg(options, task='neural_declip'):
+        return ColabJobConfig(wav, tmp_path / 'out', task=task, dry_run=True, extra_options=options)
+
+    for options in ({'iterations': 1}, {'iterations': 64}, {'clip_threshold': .90},
+                    {'clip_threshold': .999}, {'n_fft': 1024}, {'n_fft': 2048}, {'n_fft': 4096}):
+        assert build_colab_job_plan(cfg(options)).task == 'neural_declip'
+
+    invalid = [
+        ({'iterations': 0}, 'iterations'), ({'iterations': -1}, 'iterations'),
+        ({'iterations': 65}, 'iterations'), ({'iterations': 1.5}, 'iterations'),
+        ({'iterations': True}, 'iterations'), ({'iterations': float('nan')}, 'iterations'),
+        ({'clip_threshold': .899999}, 'clip_threshold'), ({'clip_threshold': .999001}, 'clip_threshold'),
+        ({'clip_threshold': float('nan')}, 'clip_threshold'), ({'clip_threshold': True}, 'clip_threshold'),
+        ({'n_fft': 512}, 'n_fft'), ({'n_fft': 8192}, 'n_fft'),
+        ({'n_fft': 1024.0}, 'n_fft'), ({'n_fft': True}, 'n_fft'),
+        ({'unknown_option': 1}, 'unknown_option'),
+    ]
+    for options, key in invalid:
+        with pytest.raises((ColabError, ValueError)) as excinfo:
+            build_colab_job_plan(cfg(options))
+        assert key in str(excinfo.value)
+
+    for key, value in (('iterations', 3), ('clip_threshold', .999), ('n_fft', 1024)):
+        with pytest.raises((ColabError, ValueError)) as excinfo:
+            build_colab_job_plan(cfg({key: value}, task='audiosr'))
+        assert key in str(excinfo.value)
+
+
+def _spectral_torch(hann_window):
+    class Input(np.ndarray):
+        def to(self, **_):
+            return self
+
+        def abs(self):
+            return abs(np.asarray(self))
+
+    def stft(*args, **kwargs):
+        raise AssertionError('STFT must not run in this test')
+
+    return SimpleNamespace(
+        version=SimpleNamespace(cuda='12.4'),
+        cuda=SimpleNamespace(get_device_properties=lambda index: SimpleNamespace(total_memory=8 * 1024**3)),
+        float32=np.float32,
+        from_numpy=lambda data: data.view(Input),
+        stft=stft,
+        hann_window=hann_window,
+    )
+
+
+def test_gpu_spectral_declip_clean_input_bypasses_stft_but_still_requires_cuda(monkeypatch):
+    from rnext.cloud import colab_worker
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError('clean input must bypass spectral STFT work')
+
+    calls = []
+
+    def require_cuda():
+        calls.append(True)
+        return _spectral_torch(forbidden), object()
+
+    monkeypatch.setattr(colab_worker, '_require_cuda', require_cuda)
+    rng = np.random.default_rng(20261130)
+    x = np.clip(rng.normal(scale=.18, size=(513, 2)), -.7, .7).astype(np.float32)
+    y, meta = colab_worker._gpu_spectral_declip(x, 48000, iterations=3)
+    np.testing.assert_array_equal(y, x)
+    assert meta['iterations'] == 3 and meta['clipped_samples_detected'] == 0
+    assert meta['cuda_version'] == '12.4' and meta['vram_gb'] == pytest.approx(8.)
+    assert calls == [True]
+
+    def no_cuda():
+        raise RuntimeError('CUDA unavailable')
+
+    monkeypatch.setattr(colab_worker, '_require_cuda', no_cuda)
+    with pytest.raises(RuntimeError, match='CUDA unavailable'):
+        colab_worker._gpu_spectral_declip(x, 48000, iterations=3)
+
+
+def test_gpu_spectral_declip_threshold_and_fft_size_control_spectral_path(monkeypatch):
+    from rnext.cloud import colab_worker
+
+    class WindowSentinel(Exception):
+        pass
+
+    windows = []
+
+    def hann_window(n_fft, *args, **kwargs):
+        windows.append(n_fft)
+        raise WindowSentinel
+
+    torch = _spectral_torch(hann_window)
+    monkeypatch.setattr(colab_worker, '_require_cuda', lambda: (torch, object()))
+    x = np.zeros((8192, 2), dtype=np.float32)
+    x[100] = .95
+    with pytest.raises(WindowSentinel):
+        colab_worker._gpu_spectral_declip(x, 48000, iterations=3, clip_threshold=.90, n_fft=4096)
+    assert windows == [4096]
+
+    y, meta = colab_worker._gpu_spectral_declip(x, 48000, iterations=3, clip_threshold=.999, n_fft=4096)
+    np.testing.assert_array_equal(y, x)
+    assert meta['clipped_samples_detected'] == 0
+    assert windows == [4096]  # no spectral work once the stricter threshold finds no clipping
+
+
+def test_colab_restore_rejects_neural_flags_for_audiosr_and_dry_run_writes_no_artifacts(tmp_path, capsys):
+    from scripts import colab_restore
+
+    wav = _make_wav(tmp_path / 'single.wav', dur_s=.1)
+    for flag, value in (('--iterations', '3'), ('--clip-threshold', '.999'), ('--n-fft', '1024')):
+        with pytest.raises(SystemExit) as excinfo:
+            colab_restore.main(['--input', str(wav), '--out-dir', str(tmp_path / 'rejected'),
+                                '--task', 'audiosr', '--dry-run', flag, value])
+        assert excinfo.value.code == 2
+        assert not (tmp_path / 'rejected').exists()
+    capsys.readouterr()
+
+    album = tmp_path / 'dry-album'
+    album.mkdir()
+    _make_wav(album / '01 Dry.wav', dur_s=.1)
+    out = tmp_path / 'arena-dry-run'
+    assert colab_restore.main(['--input', str(album), '--out-dir', str(out), '--task', 'neural_declip',
+                               '--dry-run', '--emit-arena-manifest', '--iterations', '3',
+                               '--clip-threshold', '.999', '--n-fft', '1024']) == 0
+    assert not out.exists()
 
 
 def test_cli_gpu_arm_reaches_arena(tmp_path, monkeypatch):
