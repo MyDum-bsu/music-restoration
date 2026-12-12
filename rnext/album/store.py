@@ -259,8 +259,13 @@ class State:
                 signature=excluded.signature,error=NULL""", (*key, signature, raw))
 
     def spent(self, scope, currency):
-        """Count unresolved reservations as fully spent, in millionths of the unit."""
+        """Count metered charges and unresolved reservations in millionths of the unit."""
         return self.db.execute("SELECT coalesce(sum(coalesce(used,reserved)),0) FROM ledger "
+                               "WHERE scope=? AND currency=?", (scope, currency)).fetchone()[0]
+
+    def exposure(self, scope, currency):
+        """Hard authorization limit. Never recycle unused or delayed billing estimates."""
+        return self.db.execute("SELECT coalesce(sum(max(reserved,coalesce(used,0))),0) FROM ledger "
                                "WHERE scope=? AND currency=?", (scope, currency)).fetchone()[0]
 
     def answers(self, scope, currency):
@@ -281,7 +286,7 @@ class State:
                                   key).fetchone()
             if row:
                 return json.loads(row[0]) if row[0] else {"status": "unknown_after_interruption"}
-            if self.spent(scope, currency) + maximum > cap:
+            if self.exposure(scope, currency) + maximum > cap:
                 raise BudgetExceeded(f"{currency} reservation exceeds limit")
             self.db.execute("INSERT INTO ledger VALUES (?,?,?,?,NULL,NULL)", (*key, maximum))
         return None

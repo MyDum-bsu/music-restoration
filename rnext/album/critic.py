@@ -142,9 +142,12 @@ class OfflineCritic:
 def _body(pair: Pair):
     parts = [{"type": "input_text", "text": PROMPT}]
     for audio in (pair.a, pair.b):
+        if len(audio) > 44 + 15 * 48000 * 2 * 2:
+            raise ValueError("oversized WAV")
         with wave.open(io.BytesIO(audio), "rb") as wav:
-            if (wav.getnframes() > 15 * wav.getframerate() or wav.getnchannels() > 2
-                    or wav.getframerate() > 48000 or wav.getsampwidth() != 2):
+            if (not 0 < wav.getnframes() <= 15 * wav.getframerate() or wav.getnchannels() not in (1, 2)
+                    or not 4000 <= wav.getframerate() <= 48000 or wav.getsampwidth() != 2
+                    or len(audio) != 44 + wav.getnframes() * wav.getnchannels() * 2):
                 raise ValueError("invalid or over-budget audio excerpt")
         parts.append({"type": "input_audio",
                       "audio_url": "data:audio/wav;base64," + base64.b64encode(audio).decode("ascii")})

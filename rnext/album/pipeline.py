@@ -1,6 +1,7 @@
 """The six album stages, with per-edition, per-track and per-destination checkpoints."""
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 import json
 from pathlib import Path
@@ -384,12 +385,17 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
                             lambda out: _assemble(tracks, release, summary, out))
         receipts = _publish(state, job, request, bundle, drive_client, phone_client)
         result = {"job": job, "tracks": len(tracks), "processed": sum(r["accepted"] for r in records),
+                  "origin": ranking["origin"], "selected_edition": ranking["editions"][ranking["selected"]]["edition"],
+                  "critic_status": dict(Counter(r["critic"]["status"] for r in records)),
+                  "new_edge_clicks": summary["new_edge_clicks"], "album_gain_db": plan["gain_db"],
+                  "gpu": summary["gpu"]["status"],
                   "vetoes": [r["track"] for r in records if not r["accepted"]
                              and r["proposal"]["status"] == "processed_candidate"],
                   "report": str(Path(request.dest) / "report.html"),
                   "abx_key": str(bundle.path / "abx-key.json"), "delivery": receipts,
                   "cover": release.data["cover"], "synced": sum(r["synced"] for r in records),
                   "max_tp_dbtp": summary["max_tp_dbtp"], "arc_drift_lu": arc,
-                  "spend_or_reserved_micro": summary["spend_or_reserved_micro"]}
+                  "spend_or_reserved_micro": summary["spend_or_reserved_micro"],
+                  "exposure_micro": {c: state.exposure(job, c) for c in ("CU", "USD")}}
         state.finish(job, result)
         return result

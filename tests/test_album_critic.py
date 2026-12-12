@@ -121,6 +121,20 @@ def test_unknown_reservations_and_concurrent_claims(tmp_path):
         assert state.reserve("job", "USD", "lost", 10, 50)["status"] == "unknown_after_interruption"
 
 
+def test_metered_usage_cannot_reopen_the_hard_spend_limit(tmp_path, excerpt):
+    with State(tmp_path) as state:
+        state.reserve("job", "USD", "first", RESERVE_USD_MICRO, RESERVE_USD_MICRO)
+        state.settle("job", "USD", "first", 6000, {"status": "native", "accepted": True})
+        assert state.spent("job", "USD") == 6000
+        assert state.exposure("job", "USD") == RESERVE_USD_MICRO
+        critic = NativeCritic(state, "job", RESERVE_USD_MICRO + 6000, key_path=key_file(tmp_path),
+                              post=lambda *a, **kw: pytest.fail("would oversubscribe"))
+        assert critic.listen("2", excerpt)["status"] == "budget_exhausted"
+        oversized = Pair(excerpt.a + bytes(3_000_000), excerpt.b, {})
+        assert critic.listen("3", oversized)["status"] == "configuration_or_audio_error"
+        assert state.exposure("job", "USD") == RESERVE_USD_MICRO
+
+
 def test_recover_after_rename_and_repair_corrupt_artifact(tmp_path, monkeypatch):
     calls = []
     def work(out):
@@ -157,8 +171,12 @@ def test_model_canon():
     banned = re.compile(r"(?:gpt-6[.]2-astra|gemini-4-arg[o]n|claude-sonne[t])", re.I)
     found = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(set(dirs) - {".git", ".venv", "node_modules", "__pycache__",
-                                      "data", "out", ".pytest_cache"})
+        ignore = {".git", ".venv", "node_modules", "__pycache__", ".pytest_cache"}
+        if Path(folder) == root:
+            ignore.add("out")
+        if Path(folder) == root / "data":
+            ignore.add("declipping")
+        dirs[:] = sorted(set(dirs) - ignore)
         for name in files:
             path = Path(folder, name)
             if path.is_symlink() or path.suffix.lower() in {
