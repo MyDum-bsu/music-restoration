@@ -22,6 +22,12 @@ def validation_clip(x, mask, level):
     return target, test, score, threshold
 
 
+def validation_errors(target, score, estimate):
+    """Sum squared errors over the same 16 chronological blocks on both hosts."""
+    residual = np.where(score, estimate.astype(np.float64) - target, 0.)
+    return np.array([np.sum(section**2) for section in np.array_split(residual, 16)])
+
+
 def self_supervised(x, sr, torch, device, *, steps=120, bits=24):
     """Return a learned candidate with sign constraints and a validation MSE ratio."""
     mask, _ = detect_hard_clip_v2(x, sr, bits=bits)
@@ -91,7 +97,8 @@ def self_supervised(x, sr, torch, device, *, steps=120, bits=24):
     mse = float(np.mean((guess[scoring] - target[scoring])**2))
     original = float(np.mean((test[scoring] - target[scoring])**2))
     ratio = mse / max(original, 1e-20)
-    info.update(validation_mse_ratio=ratio, validated=bool(ratio < .9))
+    info.update(validation_mse_ratio=ratio, validated=bool(ratio < .9),
+                validation_block_sse=validation_errors(target, scoring, guess).tolist())
     if not info["validated"]:
         return x.copy(), {**info, "reason": "held_out_error"}
     return infer(x, mask, level), info

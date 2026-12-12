@@ -99,3 +99,23 @@ def test_live_validation_counts_only_returned_verdicts_and_bounds_authorizations
     gpu = live["colab"]
     assert gpu["reserved_cu_micro"] <= MAX_CU_MICRO
     assert gpu["session_stopped"] and gpu["sessions_clean_after"] and gpu["clean_bit_exact"]
+
+
+def test_cpu_neural_comparison_scores_the_output_selected_without_a_reference():
+    with (DOCS / "v4-neural.csv").open(encoding="utf-8", newline="") as file:
+        model = {r["control"]: r for r in csv.DictReader(file)}
+    with (DOCS / "v4-selector.csv").open(encoding="utf-8", newline="") as file:
+        decisions = list(csv.DictReader(file))
+    assert model["clean"]["initial_identical"] == model["clean"]["revised_identical"] == "True"
+    assert {r["control"] for r in decisions} == set(model) - {"clean"}
+    assert len(decisions) == 9
+    for result in decisions:
+        row = model[result["control"]]
+        assert result["neural_proxy_mse_ratio"] == row["revised_cpu_mse_ratio"]
+        dsp = float(result["dsp_sdr_db"])
+        selected = float(result["selected_sdr_db"])
+        candidates = {"cpu": dsp, "neural": float(row["revised_cpu_sdr_db"])}
+        assert selected == pytest.approx(candidates[result["selection"]], abs=1e-5)
+        assert float(result["initial_sdr_db"]) == pytest.approx(
+            candidates[result["initial_selection"]], abs=1e-5)
+        assert selected >= dsp - 1e-5 and selected > float(row["input_sdr_db"])

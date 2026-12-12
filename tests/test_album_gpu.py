@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from rnext.album import gpu
+from rnext.album import gpu, quality
 from rnext.album.store import State
 from rnext.cloud import colab_runner, colab_worker
-from rnext.dsp.neural import self_supervised
+from rnext.dsp.neural import self_supervised, validation_clip, validation_errors
 
 
 def process(text="", rc=0):
@@ -36,6 +36,43 @@ def test_neural_clean_bypasses_training_and_spectral_opts():
     assert colab_worker.validate_task_options("neural_declip", options)["iterations"] == 12
     with pytest.raises(ValueError):
         colab_worker.validate_task_options("neural_declip", dict(options, n_fft=1024))
+
+
+def test_one_transient_cannot_overrule_consistent_cpu_wins():
+    cpu = np.array([10.] + [1.] * 15)
+    lucky = np.array([0.] + [1.2] * 15)
+    assert lucky.sum() < .95 * cpu.sum()
+    assert not quality._stable_improvement(cpu, lucky)
+    one_winner = np.array([0., 6.] + [.8] * 14)
+    assert not quality._stable_improvement(cpu, one_winner)
+    assert quality._stable_improvement(cpu, cpu*.8)
+    assert not quality._stable_improvement(cpu, np.full_like(cpu, np.nan))
+    assert not quality._stable_improvement(cpu, np.zeros(2))
+    assert not quality._stable_improvement(np.array([10., 0., 0., 0.]), np.zeros(4))
+
+
+def test_stable_neural_advantage_needs_consistent_block_evidence(monkeypatch):
+    x = np.full((20000, 1), .45, dtype=np.float32)
+    x[100:300] = .5
+    mask = x == .5
+    target, test, score, _ = validation_clip(x, mask, .5)
+    errors = validation_errors(target, score, (target + test) / 2)
+    assert errors.shape == (16,)
+    np.testing.assert_allclose(errors.sum(), np.square(target-test).sum()*.25, rtol=1e-6)
+    info = {"validated": True, "level": .5, "clipped_samples_detected": 200,
+            "validation_samples": int(score.sum()), "validation_mse_ratio": .25}
+    args = (x, mask, 44100, "worker.flac", {"neural_declip": info}, 0.)
+    monkeypatch.setattr(quality, "multiscale_declip", lambda x, *args: (x, {}))
+    monkeypatch.setattr(quality, "decode", lambda path: (x + mask*.125, 44100))
+    for invalid in ([], (errors * .5).tolist(), [-1.] * 16):
+        info["validation_block_sse"] = invalid
+        y, decision = quality._select_learned(*args)
+        assert y is None and decision["reason"] == "unstable_validation_advantage"
+    info["validation_block_sse"] = errors.tolist()
+    y, decision = quality._select_learned(*args)
+    assert decision["selection"] == "neural"
+    np.testing.assert_array_equal(y[~mask], x[~mask])
+    assert np.all(y[mask] == .625)
 
 
 def test_budget_runner_bounds_and_recovers_only_owned_session(tmp_path, monkeypatch):

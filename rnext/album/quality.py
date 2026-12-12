@@ -13,7 +13,7 @@ from rnext.dsp.album_profiler import analyze_track, dynamics_metrics, integrated
 from rnext.dsp.clip_detector import detect_hard_clip_v2
 from rnext.dsp.contour import true_peak_dbfs
 from rnext.dsp.mastering import CEILING, DELIVERY_TARGET, multiscale_declip, propose
-from rnext.dsp.neural import validation_clip
+from rnext.dsp.neural import validation_clip, validation_errors
 from rnext.dsp.stereo_safety import stereo_lr_correlation
 
 MAX_ARC_LU = .5
@@ -149,6 +149,19 @@ def _limits(x, y, sr, profile, *, preserve_gain):
                      "correlation": corr, "largest_step": step}
 
 
+def _stable_improvement(cpu, neural):
+    """Demand repeatable proxy wins. No single transient may decide the track."""
+    if (neural.shape != cpu.shape or not np.isfinite(neural).all() or (neural < 0).any()
+            or not np.isfinite(cpu).all() or (cpu < 0).any()):
+        return False
+    active = (cpu + neural) > 0
+    wins = np.count_nonzero(neural < .95 * cpu)
+    if active.sum() < 4 or wins <= active.sum() / 2:
+        return False
+    # Retain a 5% error advantage when any one time block is omitted.
+    return bool(np.all(neural.sum() - neural < .95 * (cpu.sum() - cpu)))
+
+
 def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
     """Compare errors on the exact same additional clipping of known reliable peaks."""
     info = gpu_row["neural_declip"]
@@ -166,6 +179,12 @@ def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
              "selection": "cpu"}
     if not (0 <= info["validation_mse_ratio"] < .95 * ratio):
         return None, audit
+    cpu = validation_errors(target, score, reference)
+    neural = np.asarray(info.get("validation_block_sse", []), dtype=np.float64)
+    expected = info["validation_mse_ratio"] * err * score.sum()
+    if (not _stable_improvement(cpu, neural)
+            or not np.isclose(neural.sum(), expected, rtol=1e-3, atol=1e-18)):
+        return None, {**audit, "reason": "unstable_validation_advantage"}
     gpu, rate = decode(gpu_file)
     if rate != sr or x.shape != gpu.shape:
         return None, {**audit, "reason": "gpu_misalignment"}
