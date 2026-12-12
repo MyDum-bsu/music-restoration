@@ -46,7 +46,6 @@ from research import e9_ml_governance as GOV
 
 SCHEMA_VERSION = "e9-isolation-audit/v1"
 SEALED_FILES = ("sealed-v1.json", "sealed-e5-v1.json")
-E4_FREEZE_MANIFEST = REPO_ROOT / "docs" / "validation" / "e4-freeze-manifest.json"
 HOST_PATH_PATTERNS = (
     re.compile(r"/home/[A-Za-z0-9._-]+"),
     re.compile(r"/media/[A-Za-z0-9._-]+"),

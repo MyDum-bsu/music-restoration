@@ -1,6 +1,6 @@
 # E4 audit inputs
 
-The E4 manifest and these four read-only source snapshots come verbatim from
+The [archived E4 manifest](../e4-freeze-manifest.json) and these four read-only source snapshots come verbatim from
 `fe12ef07070edb71643a82daebc29a83a3f1a8a9`. The other fourteen pins still
 match their working files. The cloud migration deleted the manifest and
 production diverged. `production.json` pins the four shipping versions at

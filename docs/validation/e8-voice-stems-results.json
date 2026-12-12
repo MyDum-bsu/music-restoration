@@ -7,7 +7,7 @@
   "production_dependencies_added": false,
   "non_generalization_policy": "Contour A (Voice) and Contour B (Stems) are strictly separate feasibility evaluations and must not be generalized to stereo music mastering (Preserve).",
   "e4_freeze_integrity": {
-    "freeze_manifest": "docs/validation/e4-freeze-manifest.json",
+    "freeze_manifest": "research/frozen/e4-freeze-manifest.json",
     "total_pinned_files": 18,
     "matched_files": 18,
     "total_pinned": 18,

@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-MANIFEST = "docs/validation/e4-freeze-manifest.json"
+MANIFEST = "research/frozen/e4-freeze-manifest.json"
 ARCHIVE = "research/frozen/e4"
 EXPECTED = "7c4847d4d572321cb93b4d126dfde009e832890d6b652700047287fb6dff0e55"
 
