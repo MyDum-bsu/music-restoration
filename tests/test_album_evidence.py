@@ -37,7 +37,9 @@ def test_solver_and_tagged_results_reconcile_with_the_same_reference_set():
         assert solver[k]["v4_status"] == "kept_original"
         assert final[k]["accepted"] == "False" and final[k]["pcm_identical"] == "True"
     for r in final.values():
-        assert max(float(r[m]) for m in ("tp_dbtp", "ffmpeg_tp_dbtp")) <= -1.
+        meters = [float(r[m]) for m in ("polyphase4_dbtp", "r128_upper_dbtp", "kaiser8_dbtp")]
+        assert max(meters) == float(r["tp_dbtp"]) <= -1.
+        assert float(r["ffmpeg_tp_dbtp"]) <= -1.
     measured = _document("v4-albums.json")
     proposed = _document("v4-summary.json")
     assert measured["listening"] == "offline_mock"

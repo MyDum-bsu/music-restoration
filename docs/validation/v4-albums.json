@@ -15,7 +15,7 @@
     "07": {
       "accepted": 10,
       "bit_exact_pcm": 0,
-      "max_tp_dbtp": -7.377290387332299,
+      "max_tp_dbtp": -7.3609834748156615,
       "album_gain_db": 0.0,
       "arc_drift_lu": 5.089613599906784e-05,
       "boundaries": 9,
@@ -26,7 +26,7 @@
     "15": {
       "accepted": 10,
       "bit_exact_pcm": 0,
-      "max_tp_dbtp": -4.572363025251497,
+      "max_tp_dbtp": -4.560905020721018,
       "album_gain_db": 0.0,
       "arc_drift_lu": 9.272493798562209e-06,
       "boundaries": 9,
@@ -37,7 +37,7 @@
     "20": {
       "accepted": 10,
       "bit_exact_pcm": 0,
-      "max_tp_dbtp": -4.084542861512331,
+      "max_tp_dbtp": -4.075453719411225,
       "album_gain_db": 0.0,
       "arc_drift_lu": 3.506721693469217e-06,
       "boundaries": 9,
