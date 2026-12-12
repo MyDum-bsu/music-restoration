@@ -164,7 +164,9 @@ def test_metallic_veto_injected_after_actual_repair(tmp_path):
 
 def test_required_sidecars_can_be_added_without_repeating_qa(tmp_path, monkeypatch):
     x = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
-    source = track(x.clip(-.23, .23), tmp_path / "in" / "01 - Tide.flac")
+    first = track(x, tmp_path / "in" / "01 - Intro.flac")
+    first.with_suffix(".lrc").write_text("[00:00.00]Intro\n")
+    source = track(x.clip(-.23, .23), tmp_path / "in" / "02 - Tide.flac")
     dest = tmp_path / "release"
     request = offline(source.parent, dest, require_metadata=True)
     with State(tmp_path / "state") as state:
@@ -181,11 +183,13 @@ def test_required_sidecars_can_be_added_without_repeating_qa(tmp_path, monkeypat
         assert not dest.exists()
         source.with_suffix(".lrc").write_text("[00:00.00]A line\n[00:01.00]A second line\n")
         result = process(state, Request(**previous))
-        assert result["processed"] == result["synced"] == 1 and result["cover"]["width"] == 1000
-        assert result["critic_status"] == {"offline_mock": 1}
+        assert result["processed"] == 1 and result["synced"] == 2 and result["cover"]["width"] == 1000
+        assert result["critic_status"] == {"offline_mock": 1, "no_candidate": 1}
         assert process(state, Request(**previous)) == result
         assert state.db.execute(
-            "SELECT DISTINCT attempts FROM steps WHERE stage IN (?,?,?)", STAGES[1:4]).fetchall() == [(1,)]
+            "SELECT DISTINCT attempts FROM steps WHERE stage IN (?,?,?,?)", STAGES[:4]).fetchall() == [(1,)]
+        attempts = dict(state.db.execute("SELECT unit, attempts FROM steps WHERE stage=?", (STAGES[4],)))
+        assert attempts["release"] == 2 and attempts["001"] == 1 and attempts["002"] == 2
 
 
 def test_clean_headroom_conflict_blocks_then_explicit_uniform_trim(tmp_path):
@@ -234,6 +238,11 @@ def test_real_exit_between_tag_rename_and_sqlite_commit_resume_latest(tmp_path):
     wavfile.write(src / "full.wav", RATE, wave_in)
     (src / "full.cue").write_text('FILE "full.wav" WAVE\n TRACK 01 AUDIO\n  TITLE "North"\n'
         '  INDEX 01 00:00:00\n TRACK 02 AUDIO\n  TITLE "South"\n  INDEX 00 00:00:65\n  INDEX 01 00:01:00\n')
+    (src / "01 - North.lrc").write_text("[00:00.00]Northern song")
+    (src / "02. South.LRC").write_text("[00:00.00]Southern song")
+    (src / "02 - Other.lrc").write_text("[00:00.00]Wrong title")
+    (src / "full.lrc").write_text("[00:00.00]Wrong image-wide lyrics")
+    Image.new("RGB", (1100, 1100), "teal").save(src / "front.png")
     code = """
 import os, sys
 from rnext.album.store import State, STAGES
@@ -246,14 +255,17 @@ def crash(self, key, signature, raw):
 State._complete = crash
 raise SystemExit(main(sys.argv[1:]))
 """
-    args = ("add-album", str(src), "--work-dir", str(state), "--out", str(dest), "--offline")
+    args = ("add-album", str(src), "--work-dir", str(state), "--out", str(dest), "--offline",
+            "--require-metadata")
     p = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT, text=True, capture_output=True)
     assert p.returncode == 87 and not dest.exists(), p.stdout + p.stderr
     result = cli("resume", "--work-dir", state)
     assert cli(*args) == result
-    assert result["tracks"] == 2 and result["processed"] == 0
+    assert result["tracks"] == result["synced"] == 2 and result["processed"] == 0
     paths = sorted(dest.glob("*.flac"))
     assert [FLAC(p)["title"][0] for p in paths] == ["North", "South"]
+    assert [FLAC(p)["syncedlyrics"][0] for p in paths] == [
+        "[00:00.00]Northern song", "[00:00.00]Southern song"]
     np.testing.assert_array_equal(np.concatenate([quality.decode(p)[0] for p in paths]), wave_in / 32768.)
     job, = cli("status", "--work-dir", state)["jobs"]
     assert job["status"] == "done" and job["complete"] == job["checkpoints"]

@@ -62,6 +62,26 @@ def _equal(a, b):
     return bool(a and b and isinstance(a, str) and isinstance(b, str) and words(a) == words(b))
 
 
+def lyric_files(source, paths, *, origin=None, cue_title=None):
+    """Match sidecars to one physical track or one numbered track in a CUE image."""
+    image = origin is not None and source != origin
+    directory = (origin if image else source).parent
+    found = []
+    for path in paths:
+        if path.parent != directory or path.suffix.casefold() != ".lrc":
+            continue
+        if image:
+            # Track numbers restart per disc. Never give an image-wide LRC
+            # to every split track, or borrow another song with the same index.
+            match = re.fullmatch(r"(\d{1,3})[ ._-]+(.+)", path.stem)
+            if not match or int(match[1]) != int(source.stem) or not _equal(match[2], cue_title):
+                continue
+        elif source.stem != path.stem:
+            continue
+        found.append(path)
+    return sorted(found)
+
+
 def _records(seq):
     return [s for s in seq if isinstance(s, dict)] if isinstance(seq, list) else []
 
@@ -260,16 +280,20 @@ class Catalog:
         result["failures"] = self.failures.copy()
         return result
 
-    def lyrics(self, source, tags, duration):
+    def lyrics(self, source, tags, duration, *, sidecars=None):
         """Prefer synced local text, then LRCLIB direct/search, then Genius plain text."""
         existing = _local_tags(source)
-        for side in sorted(source.parent.iterdir()):
-            if (side.suffix.casefold() != ".lrc" or side.stem != source.stem
-                    or not side.is_file() or side.is_symlink() or side.stat().st_size >= 512000):
+        if sidecars is None:
+            sidecars = lyric_files(source, source.parent.iterdir())
+        local = set()
+        for side in sidecars:
+            if side.is_symlink() or not side.is_file() or side.stat().st_size >= 512000:
                 continue
             text = synced(text_file(side), duration)
             if text:
-                return "sidecar", text, None
+                local.add(text)
+        if len(local) == 1:
+            return "sidecar", local.pop(), None
         for field in (*SYNCED_FIELDS, "lyrics"):
             text = synced(existing.get(field), duration)
             if text:
@@ -325,7 +349,8 @@ def genius_text(html):
     return "\n".join(b.get_text().strip() for b in blocks).strip()
 
 
-def tag(source, target, release, position, count, seconds, catalog, *, cue_title=None, cue_artist=None, disc=None):
+def tag(source, target, release, position, count, seconds, catalog, *, cue_title=None, cue_artist=None,
+        disc=None, sidecars=None):
     """Preserve source fields and embed only validated matches. Verify after saving."""
     data = release.data
     original = _local_tags(source)
@@ -345,7 +370,7 @@ def tag(source, target, release, position, count, seconds, catalog, *, cue_title
     if data.get("discogs_id"):
         tags["discogs_release_id"] = str(data["discogs_id"])
     before = len(catalog.failures)
-    origin, lrc, plain = catalog.lyrics(source, tags, seconds)
+    origin, lrc, plain = catalog.lyrics(source, tags, seconds, sidecars=sidecars)
     audio = FLAC(target)
     if source.suffix.lower() == ".flac":
         source_audio = FLAC(source)

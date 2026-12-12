@@ -134,8 +134,13 @@ def _locate(state, job, request, drive_client=None):
                 raise ValueError("use destination and working directories outside the source")
             description = sources.describe_source(directory, paths)
             descriptions.append(description)
-            stage = state.step(job, DISCOVER, f"edition-{len(descriptions)}", description,
-                               lambda _: sources.rank_edition(description))
+            # Supplier evidence affects ranking. Adding missing art or lyrics
+            # must never remeasure the audio or repeat a tracker search.
+            evidence = {p: sha for p, sha in description["hashes"].items()
+                        if Path(p).suffix.lower() in sources.AUDIO | {".html", ".log"}}
+            inputs = {**description, "hashes": evidence}
+            stage = state.step(job, DISCOVER, f"edition-{len(descriptions)}", inputs,
+                               lambda _: sources.rank_edition(inputs))
             rows.append(stage.data)
 
     for root in roots:
@@ -151,7 +156,7 @@ def _locate(state, job, request, drive_client=None):
             if any(row["eligible"] for row in rows):
                 acquisition = {**acquisition, "chosen": topic}
                 break
-    choice = state.step(job, DISCOVER, "select", [descriptions, rows],
+    choice = state.step(job, DISCOVER, "select", rows,
                         lambda _: {"index": sources.choose(rows)})
     chosen = descriptions[choice.data["index"]]
     state.pin(job, "selected audio", [[p, chosen["hashes"][p]] for p in chosen["tracks"]])
@@ -199,7 +204,7 @@ def _tag_one(item, release, total, plan, catalog, out):
     tags = metadata.tag(source, target, release, int(item["id"]), total,
                         diagnosis["frames"] / diagnosis["sample_rate"], catalog,
                         cue_title=item["cue_title"], cue_artist=item["cue_artist"],
-                        disc=int(disc[1]) if disc else None)
+                        disc=int(disc[1]) if disc else None, sidecars=item["sidecars"])
     qc = quality.verify(source, target, diagnosis, choice, proposal, plan)
     return {**tags, "qc": qc, "filename": target.name}
 
@@ -342,7 +347,9 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
         artist, title = sources.identity(request.name)
         artist = artist or ranking.get("artist_hint", "")
         # Explicit artist and title are already part of the immutable request.
-        release_deps = [selected, len(tracks)]
+        album_files = {p: sha for p, sha in selected["hashes"].items()
+                       if Path(p).suffix.casefold() != ".lrc"}
+        release_deps = [{**selected, "hashes": album_files}, len(tracks)]
         if ranking.get("artist_hint"):
             release_deps.append(artist)
         release = state.step(job, TAG, "release", release_deps, lambda out: catalog.album(
@@ -351,7 +358,12 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
         if request.require_metadata and not release.data["cover"]:
             raise ValueError("verified artwork of at least 1000 x 1000 missing")
         for t, choice in zip(tracks, choices):
-            t["tagged"] = state.step(job, TAG, t["id"], [release.digest, choice, plan, selected],
+            t["sidecars"] = metadata.lyric_files(t["source"], map(Path, selected["hashes"]),
+                                                 origin=t["origin"], cue_title=t["cue_title"])
+            lyrics = {str(p): selected["hashes"][str(p)] for p in t["sidecars"]}
+            tag_inputs = [release.digest, choice, plan, str(t["origin"]), t["cue_title"],
+                          t["cue_artist"], lyrics]
+            t["tagged"] = state.step(job, TAG, t["id"], tag_inputs,
                                      lambda out: _tag_one(t, release, len(tracks), plan, catalog, out),
                                      valid=lambda a: not request.require_metadata or a.data["synced"]
                                      or a.data["lyrics_source"] == "instrumental")
