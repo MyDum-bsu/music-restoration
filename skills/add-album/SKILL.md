@@ -41,5 +41,7 @@ budgeted GPU run (one T4, 4–10 CU). For a disconnected local job use
   only with authorization for uniform album attenuation.
 - Report the selected edition, processed and vetoed tracks, peak, arc drift,
   artwork, synced lyric coverage and verified destinations from the result
-  and `report.json`. Open `report.html` for spectra and blind comparisons.
-  Keep `abx-key.json` private. Distinguish technical checks from listener judgments.
+  and `report.json`. Open `report.html` for spectra. For an optional listener test,
+  use `blind_report` and score the saved answers locally with
+  `mr score-abx FILE` in the same work directory. Keep `abx-key.json` private.
+  Distinguish technical checks, identification and preference.

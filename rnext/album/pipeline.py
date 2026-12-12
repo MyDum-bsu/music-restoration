@@ -411,5 +411,7 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
                   "max_tp_dbtp": summary["max_tp_dbtp"], "arc_drift_lu": arc,
                   "spend_or_reserved_micro": summary["spend_or_reserved_micro"],
                   "exposure_micro": {c: state.exposure(job, c) for c in ("CU", "USD")}}
+        if bundle.data["abx_trials"]:
+            result["blind_report"] = Path(result["report"]).as_uri() + "#blind"
         state.finish(job, result)
         return result

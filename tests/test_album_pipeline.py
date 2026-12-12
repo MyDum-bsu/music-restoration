@@ -11,13 +11,14 @@ import sys
 import wave
 
 from mutagen.flac import FLAC
+from bs4 import BeautifulSoup
 import numpy as np
 from PIL import Image
 import pytest
 from scipy.io import wavfile
 
 from research.corpus_synth import _clean_music_signal
-from rnext.album import preflight, quality
+from rnext.album import abx, preflight, quality
 from rnext.album.critic import OfflineCritic
 from rnext.album.pipeline import Request, process
 from rnext.album.store import Artifact, STAGES, State, inventory
@@ -153,10 +154,43 @@ def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
             assert Image.open(pack / "spectrum.png").width >= 1000
             assert "answer" not in inventory(pack)
         html = (dest / "report.html").read_text()
+        assert result["blind_report"] == (dest / "report.html").as_uri() + "#blind"
         assert "Aphelion" in html and html.count("<audio") == 6
         assert "0 of 2" in html and "Compare source and delivery" in html
         assert "script-src 'sha256-" in html and "current.currentTime = at" in html
         assert all("dr" in t["qc"] and "crest_db" in t["qc"] for t in doc["tracks"])
+        # Score a complete synthetic ballot. The report includes only a
+        # randomized trial checksum and never needs the private key to play.
+        soup = BeautifulSoup(html, "html.parser")
+        boxes = soup.select(".ballot")
+        assert [b["data-track"] for b in boxes] == ["002", "003"]
+        assert soup.select_one("#save")["data-job"] == result["job"]
+        assert "abx-key" not in html and "abx-key.json" not in inventory(dest)
+        trials = []
+        for box in boxes:
+            number = box["data-track"]
+            label = answers[number]
+            other = {"A": "B", "B": "A"}
+            trials.append({"track": number, "sample": box["data-sample"],
+                           "match": label["X"] if number == "002" else other[label["X"]],
+                           "prefer": other[label["source"]] if number == "002" else "none"})
+        ballot = {"schema": "mr-abx/v1", "job": result["job"], "trials": trials}
+        sheet = tmp_path / "ballot.json"
+        sheet.write_text(json.dumps(ballot))
+        assert cli("score-abx", sheet, "--work-dir", state.root) == {
+            "job": result["job"], "trials": 2, "correct": 1,
+            "preferences": {"source": 0, "delivery": 1, "no_preference": 1}}
+        for invalid in (trials[:1], [*trials, trials[0]], [dict(trials[0], match="X"), trials[1]],
+                        [dict(trials[0], sample=trials[1]["sample"]), trials[1]]):
+            with pytest.raises(ValueError):
+                abx.score(state, {**ballot, "trials": invalid})
+        with pytest.raises(ValueError, match="invalid ABX"):
+            abx.score(state, {**ballot, "job": "../outside"})
+        saved = key.read_bytes()
+        key.write_bytes(b"{}")
+        with pytest.raises(ValueError, match="damaged private"):
+            abx.score(state, ballot)
+        key.write_bytes(saved)
         for line in (dest / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split("  ", 1)
             assert hashlib.sha256((dest / name).read_bytes()).hexdigest() == digest
@@ -222,7 +256,7 @@ def test_late_metallic_residue_is_present_in_the_vetoed_audio_only(tmp_path, mon
         assert process(state, request, critic=critic) == result
         assert state.db.execute("SELECT count(*) FROM ledger").fetchone() == (0,)
     assert result["vetoes"] == reviewed == ["001"]
-    assert result["processed"] == 0
+    assert result["processed"] == 0 and "blind_report" not in result
     out = tmp_path / "out"
     assert not list(out.rglob("*.wav"))
     np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next(out.glob("*.flac")))[0])

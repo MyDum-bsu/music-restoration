@@ -42,7 +42,9 @@ def _parser():
     resume = sub.add_parser("resume", help="verify and resume a job, default most recent")
     resume.add_argument("job", nargs="?")
     status = sub.add_parser("status", help="list saved jobs and checkpoints")
-    for cmd in (doctor, add, resume, status):
+    score = sub.add_parser("score-abx", help="score a downloaded blind ballot using the private album key")
+    score.add_argument("ballot", type=Path, help="JSON saved by the listening report")
+    for cmd in (doctor, add, resume, status, score):
         cmd.add_argument("--json", action="store_true", help="print machine-readable output")
         if cmd in (doctor, add):
             cmd.add_argument("--offline", action="store_true", help="no network or device I/O, mock listening")
@@ -83,6 +85,13 @@ def _run(args):
     with State(args.work_dir.expanduser()) as state:
         if args.command == "status":
             return {"jobs": state.jobs()}
+        if args.command == "score-abx":
+            from rnext.album.abx import score
+            with args.ballot.expanduser().open("rb") as handle:
+                data = handle.read(1_000_001)
+            if len(data) > 1_000_000:
+                raise ValueError("oversized ABX ballot")
+            return score(state, json.loads(data))
         request = Request(**state.config(args.job)) if args.command == "resume" else _request(args)
 
         def progress(stage, job):
