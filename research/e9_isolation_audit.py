@@ -41,6 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from research.e4_archive import audit_freeze
 from research import e9_ml_governance as GOV
 
 SCHEMA_VERSION = "e9-isolation-audit/v1"
@@ -271,29 +272,8 @@ def sha256_file(path: Path) -> str:
 
 
 def verify_e4_freeze_untouched(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Verify all 18 frozen E4 files match their pinned SHA-256 digests."""
-    manifest_path = repo_root / "docs" / "validation" / "e4-freeze-manifest.json"
-    data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    pins: dict[str, str] = data["toolchain"]["implementation_sha256"]
-    checked: list[dict[str, Any]] = []
-    mismatches: list[str] = []
-    for rel, expected in sorted(pins.items()):
-        p = repo_root / rel
-        if not p.is_file():
-            mismatches.append(f"{rel}: missing")
-            checked.append({"path": rel, "expected": expected, "actual": None, "ok": False})
-            continue
-        actual = sha256_file(p)
-        ok = actual == expected
-        if not ok:
-            mismatches.append(f"{rel}: expected {expected}, got {actual}")
-        checked.append({"path": rel, "expected": expected, "actual": actual, "ok": ok})
-    return {
-        "total_pinned": len(pins),
-        "untouched_count": sum(1 for item in checked if item["ok"]),
-        "all_untouched": len(mismatches) == 0 and len(pins) == 18,
-        "mismatches": mismatches,
-    }
+    """Check frozen sources and independently pin post-freeze production revisions."""
+    return audit_freeze(repo_root)
 
 
 def _collect_ast_imports(py_path: Path) -> list[dict[str, Any]]:

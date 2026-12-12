@@ -51,6 +51,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from research.e4_archive import audit_freeze
 from research import build_e6_archival_corpus, corpus_synth, corpus_v1
 
 EPS = 1e-20
@@ -957,22 +958,8 @@ def evaluate_e6_case(
 
 
 def _verify_e4_freeze_untouched() -> dict:
-    """Verify all 18 frozen E4 implementation files still match their SHA-256 pins."""
-    freeze_path = REPO / "docs" / "validation" / "e4-freeze-manifest.json"
-    doc = json.loads(freeze_path.read_text(encoding="utf-8"))
-    pins = doc["toolchain"]["implementation_sha256"]
-    mismatches = []
-    for rel, expected in pins.items():
-        actual = corpus_v1.digest(REPO / rel)
-        if actual != expected:
-            mismatches.append({"file": rel, "expected": expected, "actual": actual})
-    return {
-        "freeze_manifest": "docs/validation/e4-freeze-manifest.json",
-        "total_pinned_files": len(pins),
-        "matched_files": len(pins) - len(mismatches),
-        "all_untouched": len(mismatches) == 0,
-        "mismatches": mismatches,
-    }
+    """Check frozen sources and independently pin post-freeze production revisions."""
+    return audit_freeze(REPO)
 
 
 def _mean(vals: list[float | None]) -> float | None:

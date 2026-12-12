@@ -10,8 +10,16 @@
     "freeze_manifest": "docs/validation/e4-freeze-manifest.json",
     "total_pinned_files": 18,
     "matched_files": 18,
+    "total_pinned": 18,
+    "untouched_count": 18,
     "all_untouched": true,
-    "mismatches": []
+    "mismatches": [],
+    "production_revisions_since_freeze": [
+      "rnext/dsp/repair.py",
+      "rnext/dsp/selection.py",
+      "rnext/features.py",
+      "scripts/restore_safe.py"
+    ]
   },
   "provenance": {
     "voice_manifest_path": "corpus/dev-e8-voice-v1.json",
@@ -21,7 +29,7 @@
     "stems_manifest_path": "corpus/dev-e8-stems-v1.json",
     "stems_manifest_sha256": "b6e3ce4c623a355c0e9f5bb2ec6d0090547778442592428eb83812700ae63c07",
     "stems_evaluator_path": "research/e8_stems_eval.py",
-    "stems_evaluator_sha256": "53b7090011802df395cfbd69330b087dd05a893331bd37e17ccdd6dc7189422c"
+    "stems_evaluator_sha256": "f966868b838457bdbf799206f906facb818de6582aa2eb5c506e682dd074c876"
   },
   "go_no_go_decisions": {
     "go_no_go_1_voice": {
@@ -81,9 +89,9 @@
     "colab_launched": false,
     "toolchain": {
       "python": "3.12.3",
-      "numpy": "2.5.2",
-      "scipy": "1.17.1",
-      "ffmpeg": "125907-ga7e72069f1-20260802",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "ffmpeg": "6.1.1-3ubuntu5",
       "libflac": "1.4.3",
       "platform": "x86_64"
     },
@@ -114,7 +122,7 @@
         "colab_connection_not_authorized_or_configured"
       ],
       "environment_audit": {
-        "torch_version": "2.14.1+cpu",
+        "torch_version": null,
         "cuda_available": false,
         "local_voice_weights_found": [],
         "colab_authorized": false
@@ -248,8 +256,8 @@
         "identity": {
           "n_cases": 3,
           "bypassed_cases": 3,
-          "mean_si_sdr_in_db": -1.8895904469341704,
-          "mean_si_sdr_out_db": -1.8895904469341704,
+          "mean_si_sdr_in_db": -1.8895904469341307,
+          "mean_si_sdr_out_db": -1.8895904469341307,
           "mean_si_sdri_db": 0.0,
           "mean_stoi_proxy_in": 0.89055312373072,
           "mean_stoi_proxy_out": 0.89055312373072,
@@ -257,40 +265,40 @@
           "mean_formant_drift_in_hz": 113.12279541446208,
           "mean_formant_drift_out_hz": 113.12279541446208,
           "mean_delta_formant_drift_hz": 0.0,
-          "mean_spectral_lsd_out_db": 21.962228469550507,
+          "mean_spectral_lsd_out_db": 21.9622284695505,
           "mean_delta_spectral_lsd_db": 0.0,
-          "mean_syllable_env_corr_in": 0.7308063035576705,
-          "mean_syllable_env_corr_out": 0.7308063035576705,
+          "mean_syllable_env_corr_in": 0.7308063035576996,
+          "mean_syllable_env_corr_out": 0.7308063035576996,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.0005844398401677608
+          "mean_wall_s_per_audio_min": 0.0012156799784861505
         },
         "wpe_dereverb_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -1.8895904469341704,
-          "mean_si_sdr_out_db": -1.238785212326835,
-          "mean_si_sdri_db": 0.6508052346073355,
+          "mean_si_sdr_in_db": -1.8895904469341307,
+          "mean_si_sdr_out_db": -1.2387852123267578,
+          "mean_si_sdri_db": 0.6508052346073732,
           "mean_stoi_proxy_in": 0.89055312373072,
-          "mean_stoi_proxy_out": 0.8944054803063576,
-          "mean_delta_stoi_proxy": 0.003852356575637502,
+          "mean_stoi_proxy_out": 0.8944054803063578,
+          "mean_delta_stoi_proxy": 0.003852356575637909,
           "mean_formant_drift_in_hz": 113.12279541446208,
           "mean_formant_drift_out_hz": 105.13117283950618,
           "mean_delta_formant_drift_hz": -7.991622574955907,
           "mean_spectral_lsd_out_db": 20.708826096418434,
-          "mean_delta_spectral_lsd_db": -1.2534023731320694,
-          "mean_syllable_env_corr_in": 0.7308063035576705,
-          "mean_syllable_env_corr_out": 0.7810918168039667,
-          "mean_delta_syllable_env_corr": 0.05028551324629601,
+          "mean_delta_spectral_lsd_db": -1.2534023731320711,
+          "mean_syllable_env_corr_in": 0.7308063035576996,
+          "mean_syllable_env_corr_out": 0.7810918168040026,
+          "mean_delta_syllable_env_corr": 0.05028551324630307,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 2.319920376408845
+          "mean_wall_s_per_audio_min": 7.611782688036328
         },
         "spectral_speech_enhancer_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -1.8895904469341704,
-          "mean_si_sdr_out_db": -1.8921307237991865,
-          "mean_si_sdri_db": -0.0025402768650160112,
+          "mean_si_sdr_in_db": -1.8895904469341307,
+          "mean_si_sdr_out_db": -1.8921307237991278,
+          "mean_si_sdri_db": -0.0025402768649969154,
           "mean_stoi_proxy_in": 0.89055312373072,
           "mean_stoi_proxy_out": 0.8870844751238548,
           "mean_delta_stoi_proxy": -0.00346864860686528,
@@ -298,20 +306,20 @@
           "mean_formant_drift_out_hz": 115.27226631393297,
           "mean_delta_formant_drift_hz": 2.1494708994708986,
           "mean_spectral_lsd_out_db": 21.452997630819606,
-          "mean_delta_spectral_lsd_db": -0.5092308387308963,
-          "mean_syllable_env_corr_in": 0.7308063035576705,
-          "mean_syllable_env_corr_out": 0.7312013495638805,
-          "mean_delta_syllable_env_corr": 0.00039504600620987596,
+          "mean_delta_spectral_lsd_db": -0.5092308387308956,
+          "mean_syllable_env_corr_in": 0.7308063035576996,
+          "mean_syllable_env_corr_out": 0.7312013495639057,
+          "mean_delta_syllable_env_corr": 0.0003950460062061382,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.3333997684530914
+          "mean_wall_s_per_audio_min": 0.9284815520222764
         }
       },
       "noise_only": {
         "identity": {
           "n_cases": 3,
           "bypassed_cases": 3,
-          "mean_si_sdr_in_db": 9.988129522347238,
-          "mean_si_sdr_out_db": 9.988129522347238,
+          "mean_si_sdr_in_db": 9.988129522347124,
+          "mean_si_sdr_out_db": 9.988129522347124,
           "mean_si_sdri_db": 0.0,
           "mean_stoi_proxy_in": 0.9527368058387395,
           "mean_stoi_proxy_out": 0.9527368058387395,
@@ -321,18 +329,18 @@
           "mean_delta_formant_drift_hz": 0.0,
           "mean_spectral_lsd_out_db": 29.74629228243756,
           "mean_delta_spectral_lsd_db": 0.0,
-          "mean_syllable_env_corr_in": 0.9945455871413751,
-          "mean_syllable_env_corr_out": 0.9945455871413751,
+          "mean_syllable_env_corr_in": 0.9945455871413563,
+          "mean_syllable_env_corr_out": 0.9945455871413563,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.0004000556655228138
+          "mean_wall_s_per_audio_min": 0.00048151201917789876
         },
         "wpe_dereverb_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": 9.988129522347238,
-          "mean_si_sdr_out_db": 8.937142998262663,
-          "mean_si_sdri_db": -1.0509865240845748,
+          "mean_si_sdr_in_db": 9.988129522347124,
+          "mean_si_sdr_out_db": 8.9371429982626,
+          "mean_si_sdri_db": -1.0509865240845269,
           "mean_stoi_proxy_in": 0.9527368058387395,
           "mean_stoi_proxy_out": 0.9447166495295272,
           "mean_delta_stoi_proxy": -0.008020156309212378,
@@ -341,18 +349,18 @@
           "mean_delta_formant_drift_hz": 3.8029100529100517,
           "mean_spectral_lsd_out_db": 29.401173928100473,
           "mean_delta_spectral_lsd_db": -0.34511835433709,
-          "mean_syllable_env_corr_in": 0.9945455871413751,
-          "mean_syllable_env_corr_out": 0.9882573037303946,
-          "mean_delta_syllable_env_corr": -0.006288283410980496,
+          "mean_syllable_env_corr_in": 0.9945455871413563,
+          "mean_syllable_env_corr_out": 0.9882573037303416,
+          "mean_delta_syllable_env_corr": -0.006288283411014765,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 2.1759049920365214
+          "mean_wall_s_per_audio_min": 5.590413623984205
         },
         "spectral_speech_enhancer_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": 9.988129522347238,
-          "mean_si_sdr_out_db": 12.230729018464165,
-          "mean_si_sdri_db": 2.242599496116927,
+          "mean_si_sdr_in_db": 9.988129522347124,
+          "mean_si_sdr_out_db": 12.230729018464084,
+          "mean_si_sdri_db": 2.2425994961169593,
           "mean_stoi_proxy_in": 0.9527368058387395,
           "mean_stoi_proxy_out": 0.9509407262312052,
           "mean_delta_stoi_proxy": -0.0017960796075342511,
@@ -361,19 +369,19 @@
           "mean_delta_formant_drift_hz": -9.755291005291008,
           "mean_spectral_lsd_out_db": 25.938817513145697,
           "mean_delta_spectral_lsd_db": -3.8074747692918627,
-          "mean_syllable_env_corr_in": 0.9945455871413751,
-          "mean_syllable_env_corr_out": 0.9965307425266711,
-          "mean_delta_syllable_env_corr": 0.001985155385296015,
+          "mean_syllable_env_corr_in": 0.9945455871413563,
+          "mean_syllable_env_corr_out": 0.9965307425266712,
+          "mean_delta_syllable_env_corr": 0.0019851553853147776,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.31932011153548956
+          "mean_wall_s_per_audio_min": 0.8993743440078106
         }
       },
       "reverb_plus_noise": {
         "identity": {
           "n_cases": 3,
           "bypassed_cases": 3,
-          "mean_si_sdr_in_db": -1.1881779311179645,
-          "mean_si_sdr_out_db": -1.1881779311179645,
+          "mean_si_sdr_in_db": -1.1881779311179685,
+          "mean_si_sdr_out_db": -1.1881779311179685,
           "mean_si_sdri_db": 0.0,
           "mean_stoi_proxy_in": 0.8804286054516602,
           "mean_stoi_proxy_out": 0.8804286054516602,
@@ -383,38 +391,38 @@
           "mean_delta_formant_drift_hz": 0.0,
           "mean_spectral_lsd_out_db": 31.269493386117745,
           "mean_delta_spectral_lsd_db": 0.0,
-          "mean_syllable_env_corr_in": 0.8178956043836269,
-          "mean_syllable_env_corr_out": 0.8178956043836269,
+          "mean_syllable_env_corr_in": 0.8178956043834761,
+          "mean_syllable_env_corr_out": 0.8178956043834761,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.0005984082818031311
+          "mean_wall_s_per_audio_min": 0.000702727964380756
         },
         "wpe_dereverb_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -1.1881779311179645,
-          "mean_si_sdr_out_db": -0.8098691186086003,
-          "mean_si_sdri_db": 0.37830881250936416,
+          "mean_si_sdr_in_db": -1.1881779311179685,
+          "mean_si_sdr_out_db": -0.8098691186085829,
+          "mean_si_sdri_db": 0.37830881250938564,
           "mean_stoi_proxy_in": 0.8804286054516602,
-          "mean_stoi_proxy_out": 0.8814246469196845,
-          "mean_delta_stoi_proxy": 0.0009960414680241965,
+          "mean_stoi_proxy_out": 0.8814246469196846,
+          "mean_delta_stoi_proxy": 0.0009960414680243075,
           "mean_formant_drift_in_hz": 146.16402116402116,
           "mean_formant_drift_out_hz": 138.2826278659612,
           "mean_delta_formant_drift_hz": -7.8813932980599715,
-          "mean_spectral_lsd_out_db": 30.458194184829324,
-          "mean_delta_spectral_lsd_db": -0.811299201288417,
-          "mean_syllable_env_corr_in": 0.8178956043836269,
-          "mean_syllable_env_corr_out": 0.8447959385469516,
-          "mean_delta_syllable_env_corr": 0.02690033416332464,
+          "mean_spectral_lsd_out_db": 30.458194184829335,
+          "mean_delta_spectral_lsd_db": -0.8112992012884099,
+          "mean_syllable_env_corr_in": 0.8178956043834761,
+          "mean_syllable_env_corr_out": 0.8447959385469058,
+          "mean_delta_syllable_env_corr": 0.02690033416342985,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 2.574233496095985
+          "mean_wall_s_per_audio_min": 5.692288024001755
         },
         "spectral_speech_enhancer_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -1.1881779311179645,
-          "mean_si_sdr_out_db": -1.0486577699908544,
-          "mean_si_sdri_db": 0.13952016112711027,
+          "mean_si_sdr_in_db": -1.1881779311179685,
+          "mean_si_sdr_out_db": -1.0486577699908308,
+          "mean_si_sdri_db": 0.13952016112713764,
           "mean_stoi_proxy_in": 0.8804286054516602,
           "mean_stoi_proxy_out": 0.8703846589215679,
           "mean_delta_stoi_proxy": -0.01004394653009233,
@@ -422,12 +430,12 @@
           "mean_formant_drift_out_hz": 143.62874779541445,
           "mean_delta_formant_drift_hz": -2.5352733686067097,
           "mean_spectral_lsd_out_db": 27.756622883421983,
-          "mean_delta_spectral_lsd_db": -3.512870502695764,
-          "mean_syllable_env_corr_in": 0.8178956043836269,
-          "mean_syllable_env_corr_out": 0.8171364651842223,
-          "mean_delta_syllable_env_corr": -0.0007591391994045867,
+          "mean_delta_spectral_lsd_db": -3.512870502695763,
+          "mean_syllable_env_corr_in": 0.8178956043834761,
+          "mean_syllable_env_corr_out": 0.8171364651841909,
+          "mean_delta_syllable_env_corr": -0.0007591391992850527,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.3332874560728669
+          "mean_wall_s_per_audio_min": 1.0221347120241262
         }
       },
       "clean_voice_control": {
@@ -449,7 +457,7 @@
           "mean_syllable_env_corr_out": 1.0,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": 0.0,
-          "mean_wall_s_per_audio_min": 0.00048553571105003357
+          "mean_wall_s_per_audio_min": 0.0009755119972396642
         },
         "wpe_dereverb_cpu": {
           "n_cases": 3,
@@ -469,7 +477,7 @@
           "mean_syllable_env_corr_out": 1.0,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": 0.0,
-          "mean_wall_s_per_audio_min": 0.02704069623723626
+          "mean_wall_s_per_audio_min": 0.16437445598421618
         },
         "spectral_speech_enhancer_cpu": {
           "n_cases": 3,
@@ -489,69 +497,69 @@
           "mean_syllable_env_corr_out": 1.0,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": 0.0,
-          "mean_wall_s_per_audio_min": 0.027706727851182222
+          "mean_wall_s_per_audio_min": 0.06595184002071619
         }
       },
       "ood_voice": {
         "identity": {
           "n_cases": 3,
           "bypassed_cases": 3,
-          "mean_si_sdr_in_db": -3.2835442998110627,
-          "mean_si_sdr_out_db": -3.2835442998110627,
+          "mean_si_sdr_in_db": -3.283544299810868,
+          "mean_si_sdr_out_db": -3.283544299810868,
           "mean_si_sdri_db": 0.0,
-          "mean_stoi_proxy_in": 0.8611304471997082,
-          "mean_stoi_proxy_out": 0.8611304471997082,
+          "mean_stoi_proxy_in": 0.8611304471997077,
+          "mean_stoi_proxy_out": 0.8611304471997077,
           "mean_delta_stoi_proxy": 0.0,
           "mean_formant_drift_in_hz": 177.93761022927688,
           "mean_formant_drift_out_hz": 177.93761022927688,
           "mean_delta_formant_drift_hz": 0.0,
           "mean_spectral_lsd_out_db": 32.330493716565776,
           "mean_delta_spectral_lsd_db": 0.0,
-          "mean_syllable_env_corr_in": 0.7036243948334523,
-          "mean_syllable_env_corr_out": 0.7036243948334523,
+          "mean_syllable_env_corr_in": 0.7036243948335114,
+          "mean_syllable_env_corr_out": 0.7036243948335114,
           "mean_delta_syllable_env_corr": 0.0,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.00027043186128139496
+          "mean_wall_s_per_audio_min": 0.0013904879742767662
         },
         "wpe_dereverb_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -3.2835442998110627,
-          "mean_si_sdr_out_db": -2.821560654292488,
-          "mean_si_sdri_db": 0.46198364551857446,
-          "mean_stoi_proxy_in": 0.8611304471997082,
-          "mean_stoi_proxy_out": 0.8637294559578192,
-          "mean_delta_stoi_proxy": 0.0025990087581109953,
+          "mean_si_sdr_in_db": -3.283544299810868,
+          "mean_si_sdr_out_db": -2.8215606542923175,
+          "mean_si_sdri_db": 0.46198364551855037,
+          "mean_stoi_proxy_in": 0.8611304471997077,
+          "mean_stoi_proxy_out": 0.8637294559578201,
+          "mean_delta_stoi_proxy": 0.0025990087581125123,
           "mean_formant_drift_in_hz": 177.93761022927688,
           "mean_formant_drift_out_hz": 175.07164902998235,
           "mean_delta_formant_drift_hz": -2.8659611992945315,
-          "mean_spectral_lsd_out_db": 31.712687036092515,
-          "mean_delta_spectral_lsd_db": -0.6178066804732651,
-          "mean_syllable_env_corr_in": 0.7036243948334523,
-          "mean_syllable_env_corr_out": 0.7730260491701081,
-          "mean_delta_syllable_env_corr": 0.06940165433665561,
+          "mean_spectral_lsd_out_db": 31.712687036092518,
+          "mean_delta_spectral_lsd_db": -0.6178066804732639,
+          "mean_syllable_env_corr_in": 0.7036243948335114,
+          "mean_syllable_env_corr_out": 0.7730260491701832,
+          "mean_delta_syllable_env_corr": 0.06940165433667196,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 2.36956426454708
+          "mean_wall_s_per_audio_min": 5.974311816011323
         },
         "spectral_speech_enhancer_cpu": {
           "n_cases": 3,
           "bypassed_cases": 0,
-          "mean_si_sdr_in_db": -3.2835442998110627,
-          "mean_si_sdr_out_db": -3.0469036720480442,
-          "mean_si_sdri_db": 0.23664062776301842,
-          "mean_stoi_proxy_in": 0.8611304471997082,
-          "mean_stoi_proxy_out": 0.8438496817133504,
-          "mean_delta_stoi_proxy": -0.01728076548635778,
+          "mean_si_sdr_in_db": -3.283544299810868,
+          "mean_si_sdr_out_db": -3.046903672047886,
+          "mean_si_sdri_db": 0.23664062776298148,
+          "mean_stoi_proxy_in": 0.8611304471997077,
+          "mean_stoi_proxy_out": 0.843849681713348,
+          "mean_delta_stoi_proxy": -0.01728076548635978,
           "mean_formant_drift_in_hz": 177.93761022927688,
           "mean_formant_drift_out_hz": 177.08333333333334,
           "mean_delta_formant_drift_hz": -0.8542768959435515,
-          "mean_spectral_lsd_out_db": 29.24535414808805,
-          "mean_delta_spectral_lsd_db": -3.0851395684777265,
-          "mean_syllable_env_corr_in": 0.7036243948334523,
-          "mean_syllable_env_corr_out": 0.7005694522173286,
-          "mean_delta_syllable_env_corr": -0.0030549426161237867,
+          "mean_spectral_lsd_out_db": 29.245354148088044,
+          "mean_delta_spectral_lsd_db": -3.0851395684777345,
+          "mean_syllable_env_corr_in": 0.7036243948335114,
+          "mean_syllable_env_corr_out": 0.7005694522173386,
+          "mean_delta_syllable_env_corr": -0.0030549426161728213,
           "max_clean_control_err": null,
-          "mean_wall_s_per_audio_min": 0.3681225599721074
+          "mean_wall_s_per_audio_min": 1.1079084800148848
         }
       }
     },
@@ -572,8 +580,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.127492398614846,
-            "si_sdr_out_db": 2.127492398614846,
+            "si_sdr_in_db": 2.127492398615007,
+            "si_sdr_out_db": 2.127492398615007,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.9220049745361567,
             "stoi_proxy_out": 0.9220049745361567,
@@ -581,70 +589,70 @@
             "formant_drift_in_hz": 125.41335978835978,
             "formant_drift_out_hz": 125.41335978835978,
             "delta_formant_drift_hz": 0.0,
-            "spectral_lsd_in_db": 14.111418750781537,
-            "spectral_lsd_out_db": 14.111418750781537,
+            "spectral_lsd_in_db": 14.111418750781535,
+            "spectral_lsd_out_db": 14.111418750781535,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.9089470837375511,
-            "syllable_env_corr_out": 0.9089470837375511,
+            "syllable_env_corr_in": 0.9089470837376485,
+            "syllable_env_corr_out": 0.9089470837376485,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.1035008355975151e-05,
-            "wall_s_per_audio_min": 0.0002648402005434036
+            "wall_s": 6.27999979769811e-05,
+            "wall_s_per_audio_min": 0.0015071999514475465
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.127492398614846,
-            "si_sdr_out_db": 2.7637106054316125,
-            "si_sdri_db": 0.6362182068167663,
+            "si_sdr_in_db": 2.127492398615007,
+            "si_sdr_out_db": 2.763710605431846,
+            "si_sdri_db": 0.6362182068168392,
             "stoi_proxy_in": 0.9220049745361567,
-            "stoi_proxy_out": 0.9289057268146904,
-            "delta_stoi_proxy": 0.006900752278533706,
+            "stoi_proxy_out": 0.9289057268146906,
+            "delta_stoi_proxy": 0.006900752278533928,
             "formant_drift_in_hz": 125.41335978835978,
             "formant_drift_out_hz": 111.35912698412699,
             "delta_formant_drift_hz": -14.054232804232797,
-            "spectral_lsd_in_db": 14.111418750781537,
-            "spectral_lsd_out_db": 12.781367276924897,
-            "delta_spectral_lsd_db": -1.3300514738566402,
-            "syllable_env_corr_in": 0.9089470837375511,
-            "syllable_env_corr_out": 0.9106749080614481,
-            "delta_syllable_env_corr": 0.0017278243238970648,
+            "spectral_lsd_in_db": 14.111418750781535,
+            "spectral_lsd_out_db": 12.78136727692489,
+            "delta_spectral_lsd_db": -1.3300514738566456,
+            "syllable_env_corr_in": 0.9089470837376485,
+            "syllable_env_corr_out": 0.910674908061481,
+            "delta_syllable_env_corr": 0.0017278243238324498,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09237174899317324,
-            "wall_s_per_audio_min": 2.216921975836158
+            "wall_s": 0.469992419002665,
+            "wall_s_per_audio_min": 11.27981805606396
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.127492398614846,
-            "si_sdr_out_db": 2.132749876990066,
-            "si_sdri_db": 0.005257478375219726,
+            "si_sdr_in_db": 2.127492398615007,
+            "si_sdr_out_db": 2.1327498769903546,
+            "si_sdri_db": 0.005257478375347624,
             "stoi_proxy_in": 0.9220049745361567,
             "stoi_proxy_out": 0.9217865670227853,
             "delta_stoi_proxy": -0.0002184075133714325,
             "formant_drift_in_hz": 125.41335978835978,
             "formant_drift_out_hz": 125.24801587301587,
             "delta_formant_drift_hz": -0.1653439153439109,
-            "spectral_lsd_in_db": 14.111418750781537,
-            "spectral_lsd_out_db": 13.808762588164992,
-            "delta_spectral_lsd_db": -0.30265616261654493,
-            "syllable_env_corr_in": 0.9089470837375511,
-            "syllable_env_corr_out": 0.9091035613738582,
-            "delta_syllable_env_corr": 0.00015647763630710632,
+            "spectral_lsd_in_db": 14.111418750781535,
+            "spectral_lsd_out_db": 13.808762588164988,
+            "delta_spectral_lsd_db": -0.3026561626165467,
+            "syllable_env_corr_in": 0.9089470837376485,
+            "syllable_env_corr_out": 0.9091035613738797,
+            "delta_syllable_env_corr": 0.00015647763623116706,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.013251737982500345,
-            "wall_s_per_audio_min": 0.31804171158000827
+            "wall_s": 0.034085655002854764,
+            "wall_s_per_audio_min": 0.8180557200685143
           }
         }
       },
@@ -664,8 +672,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -4.002965919814946,
-            "si_sdr_out_db": -4.002965919814946,
+            "si_sdr_in_db": -4.002965919814747,
+            "si_sdr_out_db": -4.002965919814747,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8889996569213395,
             "stoi_proxy_out": 0.8889996569213395,
@@ -676,23 +684,23 @@
             "spectral_lsd_in_db": 22.77916636748582,
             "spectral_lsd_out_db": 22.77916636748582,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.6608681520807294,
-            "syllable_env_corr_out": 0.6608681520807294,
+            "syllable_env_corr_in": 0.6608681520808813,
+            "syllable_env_corr_out": 0.6608681520808813,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 3.0101975426077843e-05,
-            "wall_s_per_audio_min": 0.0007224474102258682
+            "wall_s": 3.574999936972745e-05,
+            "wall_s_per_audio_min": 0.0008579999848734587
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -4.002965919814946,
-            "si_sdr_out_db": -3.4207464363039364,
-            "si_sdri_db": 0.5822194835110093,
+            "si_sdr_in_db": -4.002965919814747,
+            "si_sdr_out_db": -3.420746436303736,
+            "si_sdri_db": 0.5822194835110106,
             "stoi_proxy_in": 0.8889996569213395,
             "stoi_proxy_out": 0.8933518715760376,
             "delta_stoi_proxy": 0.004352214654698039,
@@ -702,23 +710,23 @@
             "spectral_lsd_in_db": 22.77916636748582,
             "spectral_lsd_out_db": 21.449129721804372,
             "delta_spectral_lsd_db": -1.3300366456814494,
-            "syllable_env_corr_in": 0.6608681520807294,
-            "syllable_env_corr_out": 0.7138277910989449,
-            "delta_syllable_env_corr": 0.05295963901821554,
+            "syllable_env_corr_in": 0.6608681520808813,
+            "syllable_env_corr_out": 0.7138277910988294,
+            "delta_syllable_env_corr": 0.05295963901794809,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09703770402120426,
-            "wall_s_per_audio_min": 2.3289048965089023
+            "wall_s": 0.23704860400175676,
+            "wall_s_per_audio_min": 5.689166496042162
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -4.002965919814946,
-            "si_sdr_out_db": -4.013872634297984,
-            "si_sdri_db": -0.010906714483038371,
+            "si_sdr_in_db": -4.002965919814747,
+            "si_sdr_out_db": -4.013872634297899,
+            "si_sdri_db": -0.010906714483152058,
             "stoi_proxy_in": 0.8889996569213395,
             "stoi_proxy_out": 0.8831355953839737,
             "delta_stoi_proxy": -0.00586406153736585,
@@ -728,15 +736,15 @@
             "spectral_lsd_in_db": 22.77916636748582,
             "spectral_lsd_out_db": 22.37434808032078,
             "delta_spectral_lsd_db": -0.40481828716504253,
-            "syllable_env_corr_in": 0.6608681520807294,
-            "syllable_env_corr_out": 0.6617608648030661,
-            "delta_syllable_env_corr": 0.0008927127223367082,
+            "syllable_env_corr_in": 0.6608681520808813,
+            "syllable_env_corr_out": 0.6617608648030292,
+            "delta_syllable_env_corr": 0.0008927127221478592,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.014695030055008829,
-            "wall_s_per_audio_min": 0.3526807213202119
+            "wall_s": 0.03421483499914757,
+            "wall_s_per_audio_min": 0.8211560399795417
           }
         }
       },
@@ -756,8 +764,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.793297819602412,
-            "si_sdr_out_db": -3.793297819602412,
+            "si_sdr_in_db": -3.7932978196026528,
+            "si_sdr_out_db": -3.7932978196026528,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8606547397346639,
             "stoi_proxy_out": 0.8606547397346639,
@@ -768,49 +776,49 @@
             "spectral_lsd_in_db": 28.996100290384152,
             "spectral_lsd_out_db": 28.996100290384152,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.6226036748547313,
-            "syllable_env_corr_out": 0.6226036748547313,
+            "syllable_env_corr_in": 0.6226036748545689,
+            "syllable_env_corr_out": 0.6226036748545689,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 3.191799623891711e-05,
-            "wall_s_per_audio_min": 0.0007660319097340107
+            "wall_s": 5.340999996406026e-05,
+            "wall_s_per_audio_min": 0.0012818399991374463
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.793297819602412,
-            "si_sdr_out_db": -3.059319806108181,
-            "si_sdri_db": 0.7339780134942311,
+            "si_sdr_in_db": -3.7932978196026528,
+            "si_sdr_out_db": -3.059319806108383,
+            "si_sdri_db": 0.7339780134942697,
             "stoi_proxy_in": 0.8606547397346639,
-            "stoi_proxy_out": 0.8609588425283446,
-            "delta_stoi_proxy": 0.00030410279368076054,
+            "stoi_proxy_out": 0.8609588425283456,
+            "delta_stoi_proxy": 0.00030410279368175974,
             "formant_drift_in_hz": 128.05886243386243,
             "formant_drift_out_hz": 118.63425925925925,
             "delta_formant_drift_hz": -9.424603174603178,
             "spectral_lsd_in_db": 28.996100290384152,
             "spectral_lsd_out_db": 27.895981290526034,
             "delta_spectral_lsd_db": -1.1001189998581182,
-            "syllable_env_corr_in": 0.6226036748547313,
-            "syllable_env_corr_out": 0.7187727512515067,
-            "delta_syllable_env_corr": 0.09616907639677541,
+            "syllable_env_corr_in": 0.6226036748545689,
+            "syllable_env_corr_out": 0.7187727512516976,
+            "delta_syllable_env_corr": 0.09616907639712868,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.10058059403672814,
-            "wall_s_per_audio_min": 2.4139342568814754
+            "wall_s": 0.2444318130001193,
+            "wall_s_per_audio_min": 5.866363512002863
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.793297819602412,
-            "si_sdr_out_db": -3.7952694140896415,
-            "si_sdri_db": -0.001971594487229389,
+            "si_sdr_in_db": -3.7932978196026528,
+            "si_sdr_out_db": -3.795269414089839,
+            "si_sdri_db": -0.0019715944871863123,
             "stoi_proxy_in": 0.8606547397346639,
             "stoi_proxy_out": 0.8563312629648053,
             "delta_stoi_proxy": -0.0043234767698585586,
@@ -818,17 +826,17 @@
             "formant_drift_out_hz": 130.53902116402116,
             "delta_formant_drift_hz": 2.4801587301587347,
             "spectral_lsd_in_db": 28.996100290384152,
-            "spectral_lsd_out_db": 28.17588222397305,
-            "delta_spectral_lsd_db": -0.8202180664111012,
-            "syllable_env_corr_in": 0.6226036748547313,
-            "syllable_env_corr_out": 0.6227396225147172,
-            "delta_syllable_env_corr": 0.00013594765998581337,
+            "spectral_lsd_out_db": 28.175882223973055,
+            "delta_spectral_lsd_db": -0.8202180664110976,
+            "syllable_env_corr_in": 0.6226036748545689,
+            "syllable_env_corr_out": 0.6227396225148083,
+            "delta_syllable_env_corr": 0.0001359476602393883,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.01372820301912725,
-            "wall_s_per_audio_min": 0.329476872459054
+            "wall_s": 0.04775970400078222,
+            "wall_s_per_audio_min": 1.1462328960187733
           }
         }
       },
@@ -848,8 +856,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": 15.014130726510936,
-            "si_sdr_out_db": 15.014130726510936,
+            "si_sdr_in_db": 15.01413072651086,
+            "si_sdr_out_db": 15.01413072651086,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.9799351501691601,
             "stoi_proxy_out": 0.9799351501691601,
@@ -860,23 +868,23 @@
             "spectral_lsd_in_db": 26.078311457416405,
             "spectral_lsd_out_db": 26.078311457416405,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.998754060933161,
-            "syllable_env_corr_out": 0.998754060933161,
+            "syllable_env_corr_in": 0.9987540609331479,
+            "syllable_env_corr_out": 0.9987540609331479,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.4388002455234528e-05,
-            "wall_s_per_audio_min": 0.00034531205892562866
+            "wall_s": 2.2629003069596365e-05,
+            "wall_s_per_audio_min": 0.0005430960736703128
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 15.014130726510936,
-            "si_sdr_out_db": 13.378499079700942,
-            "si_sdri_db": -1.635631646809994,
+            "si_sdr_in_db": 15.01413072651086,
+            "si_sdr_out_db": 13.378499079700852,
+            "si_sdri_db": -1.6356316468100083,
             "stoi_proxy_in": 0.9799351501691601,
             "stoi_proxy_out": 0.9731034911382028,
             "delta_stoi_proxy": -0.006831659030957282,
@@ -886,23 +894,23 @@
             "spectral_lsd_in_db": 26.078311457416405,
             "spectral_lsd_out_db": 25.761503274513966,
             "delta_spectral_lsd_db": -0.31680818290243806,
-            "syllable_env_corr_in": 0.998754060933161,
-            "syllable_env_corr_out": 0.9941149144969066,
-            "delta_syllable_env_corr": -0.004639146436254404,
+            "syllable_env_corr_in": 0.9987540609331479,
+            "syllable_env_corr_out": 0.9941149144968725,
+            "delta_syllable_env_corr": -0.004639146436275388,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09317130397539586,
-            "wall_s_per_audio_min": 2.2361112954095006
+            "wall_s": 0.23890183399998932,
+            "wall_s_per_audio_min": 5.733644015999744
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 15.014130726510936,
-            "si_sdr_out_db": 17.029548848819765,
-            "si_sdri_db": 2.0154181223088283,
+            "si_sdr_in_db": 15.01413072651086,
+            "si_sdr_out_db": 17.02954884881965,
+            "si_sdri_db": 2.015418122308791,
             "stoi_proxy_in": 0.9799351501691601,
             "stoi_proxy_out": 0.9808079210601264,
             "delta_stoi_proxy": 0.0008727708909662679,
@@ -912,15 +920,15 @@
             "spectral_lsd_in_db": 26.078311457416405,
             "spectral_lsd_out_db": 22.211511579069015,
             "delta_spectral_lsd_db": -3.86679987834739,
-            "syllable_env_corr_in": 0.998754060933161,
-            "syllable_env_corr_out": 0.9991380172298359,
-            "delta_syllable_env_corr": 0.00038395629667486997,
+            "syllable_env_corr_in": 0.9987540609331479,
+            "syllable_env_corr_out": 0.9991380172298514,
+            "delta_syllable_env_corr": 0.0003839562967035137,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.012654446996748447,
-            "wall_s_per_audio_min": 0.30370672792196274
+            "wall_s": 0.03695646500273142,
+            "wall_s_per_audio_min": 0.8869551600655541
           }
         }
       },
@@ -940,8 +948,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": 9.987580987375107,
-            "si_sdr_out_db": 9.987580987375107,
+            "si_sdr_in_db": 9.987580987374786,
+            "si_sdr_out_db": 9.987580987374786,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.9491964343956996,
             "stoi_proxy_out": 0.9491964343956996,
@@ -952,23 +960,23 @@
             "spectral_lsd_in_db": 27.203637102436943,
             "spectral_lsd_out_db": 27.203637102436943,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.9977312306369112,
-            "syllable_env_corr_out": 0.9977312306369112,
+            "syllable_env_corr_in": 0.9977312306369033,
+            "syllable_env_corr_out": 0.9977312306369033,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.5992962289601564e-05,
-            "wall_s_per_audio_min": 0.00038383109495043755
+            "wall_s": 1.4389999705599621e-05,
+            "wall_s_per_audio_min": 0.0003453599929343909
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 9.987580987375107,
-            "si_sdr_out_db": 8.838894921081257,
-            "si_sdri_db": -1.14868606629385,
+            "si_sdr_in_db": 9.987580987374786,
+            "si_sdr_out_db": 8.838894921081078,
+            "si_sdri_db": -1.148686066293708,
             "stoi_proxy_in": 0.9491964343956996,
             "stoi_proxy_out": 0.9387603733422818,
             "delta_stoi_proxy": -0.010436061053417767,
@@ -978,23 +986,23 @@
             "spectral_lsd_in_db": 27.203637102436943,
             "spectral_lsd_out_db": 26.913658639240246,
             "delta_spectral_lsd_db": -0.2899784631966966,
-            "syllable_env_corr_in": 0.9977312306369112,
-            "syllable_env_corr_out": 0.9874391627921939,
-            "delta_syllable_env_corr": -0.010292067844717256,
+            "syllable_env_corr_in": 0.9977312306369033,
+            "syllable_env_corr_out": 0.9874391627921466,
+            "delta_syllable_env_corr": -0.01029206784475667,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0913628070265986,
-            "wall_s_per_audio_min": 2.1927073686383665
+            "wall_s": 0.24962682100158418,
+            "wall_s_per_audio_min": 5.99104370403802
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 9.987580987375107,
-            "si_sdr_out_db": 12.383264425240979,
-            "si_sdri_db": 2.3956834378658716,
+            "si_sdr_in_db": 9.987580987374786,
+            "si_sdr_out_db": 12.383264425240785,
+            "si_sdri_db": 2.3956834378659995,
             "stoi_proxy_in": 0.9491964343956996,
             "stoi_proxy_out": 0.947043449975539,
             "delta_stoi_proxy": -0.002152984420160542,
@@ -1004,15 +1012,15 @@
             "spectral_lsd_in_db": 27.203637102436943,
             "spectral_lsd_out_db": 23.517325669826445,
             "delta_spectral_lsd_db": -3.6863114326104984,
-            "syllable_env_corr_in": 0.9977312306369112,
-            "syllable_env_corr_out": 0.9982304512654249,
-            "delta_syllable_env_corr": 0.000499220628513708,
+            "syllable_env_corr_in": 0.9977312306369033,
+            "syllable_env_corr_out": 0.9982304512654231,
+            "delta_syllable_env_corr": 0.0004992206285198142,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.014391982986126095,
-            "wall_s_per_audio_min": 0.3454075916670263
+            "wall_s": 0.02841700499993749,
+            "wall_s_per_audio_min": 0.6820081199984998
           }
         }
       },
@@ -1032,8 +1040,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": 4.962676853155669,
-            "si_sdr_out_db": 4.962676853155669,
+            "si_sdr_in_db": 4.962676853155729,
+            "si_sdr_out_db": 4.962676853155729,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.929078832951359,
             "stoi_proxy_out": 0.929078832951359,
@@ -1044,23 +1052,23 @@
             "spectral_lsd_in_db": 35.956928287459334,
             "spectral_lsd_out_db": 35.956928287459334,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.987151469854053,
-            "syllable_env_corr_out": 0.987151469854053,
+            "syllable_env_corr_in": 0.9871514698540179,
+            "syllable_env_corr_out": 0.9871514698540179,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.9625993445515633e-05,
-            "wall_s_per_audio_min": 0.0004710238426923752
+            "wall_s": 2.316999962204136e-05,
+            "wall_s_per_audio_min": 0.0005560799909289926
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 4.962676853155669,
-            "si_sdr_out_db": 4.5940349940057885,
-            "si_sdri_db": -0.36864185914988035,
+            "si_sdr_in_db": 4.962676853155729,
+            "si_sdr_out_db": 4.594034994005865,
+            "si_sdri_db": -0.36864185914986436,
             "stoi_proxy_in": 0.929078832951359,
             "stoi_proxy_out": 0.9222860841080969,
             "delta_stoi_proxy": -0.006792748843262086,
@@ -1070,23 +1078,23 @@
             "spectral_lsd_in_db": 35.956928287459334,
             "spectral_lsd_out_db": 35.5283598705472,
             "delta_spectral_lsd_db": -0.4285684169121353,
-            "syllable_env_corr_in": 0.987151469854053,
-            "syllable_env_corr_out": 0.9832178339020832,
-            "delta_syllable_env_corr": -0.003933635951969827,
+            "syllable_env_corr_in": 0.9871514698540179,
+            "syllable_env_corr_out": 0.9832178339020057,
+            "delta_syllable_env_corr": -0.003933635952012238,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.08745401300257072,
-            "wall_s_per_audio_min": 2.0988963120616972
+            "wall_s": 0.21027304799645208,
+            "wall_s_per_audio_min": 5.04655315191485
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 4.962676853155669,
-            "si_sdr_out_db": 7.279373781331749,
-            "si_sdri_db": 2.3166969281760803,
+            "si_sdr_in_db": 4.962676853155729,
+            "si_sdr_out_db": 7.279373781331817,
+            "si_sdri_db": 2.3166969281760874,
             "stoi_proxy_in": 0.929078832951359,
             "stoi_proxy_out": 0.9249708076579505,
             "delta_stoi_proxy": -0.004108025293408479,
@@ -1096,15 +1104,15 @@
             "spectral_lsd_in_db": 35.956928287459334,
             "spectral_lsd_out_db": 32.087615290541635,
             "delta_spectral_lsd_db": -3.8693129969176994,
-            "syllable_env_corr_in": 0.987151469854053,
-            "syllable_env_corr_out": 0.9922237590847525,
-            "delta_syllable_env_corr": 0.005072289230699467,
+            "syllable_env_corr_in": 0.9871514698540179,
+            "syllable_env_corr_out": 0.9922237590847389,
+            "delta_syllable_env_corr": 0.0050722892307210055,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.012868583959061652,
-            "wall_s_per_audio_min": 0.30884601501747966
+            "wall_s": 0.04704832299830741,
+            "wall_s_per_audio_min": 1.129159751959378
           }
         }
       },
@@ -1124,8 +1132,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.7037804812094524,
-            "si_sdr_out_db": 2.7037804812094524,
+            "si_sdr_in_db": 2.703780481209444,
+            "si_sdr_out_db": 2.703780481209444,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.9018496395288818,
             "stoi_proxy_out": 0.9018496395288818,
@@ -1133,70 +1141,70 @@
             "formant_drift_in_hz": 131.4484126984127,
             "formant_drift_out_hz": 131.4484126984127,
             "delta_formant_drift_hz": 0.0,
-            "spectral_lsd_in_db": 27.125273365874737,
-            "spectral_lsd_out_db": 27.125273365874737,
+            "spectral_lsd_in_db": 27.125273365874733,
+            "spectral_lsd_out_db": 27.125273365874733,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.9421766898617732,
-            "syllable_env_corr_out": 0.9421766898617732,
+            "syllable_env_corr_in": 0.9421766898616772,
+            "syllable_env_corr_out": 0.9421766898616772,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 3.429304342716932e-05,
-            "wall_s_per_audio_min": 0.0008230330422520638
+            "wall_s": 1.2820000847568735e-05,
+            "wall_s_per_audio_min": 0.00030768002034164965
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.7037804812094524,
-            "si_sdr_out_db": 3.2779274520433805,
-            "si_sdri_db": 0.5741469708339282,
+            "si_sdr_in_db": 2.703780481209444,
+            "si_sdr_out_db": 3.277927452043296,
+            "si_sdri_db": 0.5741469708338522,
             "stoi_proxy_in": 0.9018496395288818,
-            "stoi_proxy_out": 0.9016321958185946,
-            "delta_stoi_proxy": -0.00021744371028720177,
+            "stoi_proxy_out": 0.9016321958185948,
+            "delta_stoi_proxy": -0.00021744371028697973,
             "formant_drift_in_hz": 131.4484126984127,
             "formant_drift_out_hz": 109.78835978835978,
             "delta_formant_drift_hz": -21.660052910052926,
-            "spectral_lsd_in_db": 27.125273365874737,
-            "spectral_lsd_out_db": 26.242644132489705,
-            "delta_spectral_lsd_db": -0.8826292333850319,
-            "syllable_env_corr_in": 0.9421766898617732,
-            "syllable_env_corr_out": 0.9352293373703773,
-            "delta_syllable_env_corr": -0.006947352491395886,
+            "spectral_lsd_in_db": 27.125273365874733,
+            "spectral_lsd_out_db": 26.242644132489716,
+            "delta_spectral_lsd_db": -0.8826292333850176,
+            "syllable_env_corr_in": 0.9421766898616772,
+            "syllable_env_corr_out": 0.9352293373703402,
+            "delta_syllable_env_corr": -0.006947352491337044,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09430547198280692,
-            "wall_s_per_audio_min": 2.263331327587366
+            "wall_s": 0.24517422300050384,
+            "wall_s_per_audio_min": 5.884181352012092
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": 2.7037804812094524,
-            "si_sdr_out_db": 2.840532605169022,
-            "si_sdri_db": 0.1367521239595697,
+            "si_sdr_in_db": 2.703780481209444,
+            "si_sdr_out_db": 2.8405326051690034,
+            "si_sdri_db": 0.1367521239595595,
             "stoi_proxy_in": 0.9018496395288818,
             "stoi_proxy_out": 0.8926408896091417,
             "delta_stoi_proxy": -0.009208749919740078,
             "formant_drift_in_hz": 131.4484126984127,
             "formant_drift_out_hz": 135.41666666666666,
             "delta_formant_drift_hz": 3.968253968253947,
-            "spectral_lsd_in_db": 27.125273365874737,
+            "spectral_lsd_in_db": 27.125273365874733,
             "spectral_lsd_out_db": 23.55900935889941,
-            "delta_spectral_lsd_db": -3.5662640069753273,
-            "syllable_env_corr_in": 0.9421766898617732,
-            "syllable_env_corr_out": 0.9385788140172565,
-            "delta_syllable_env_corr": -0.0035978758445166514,
+            "delta_spectral_lsd_db": -3.5662640069753238,
+            "syllable_env_corr_in": 0.9421766898616772,
+            "syllable_env_corr_out": 0.9385788140172684,
+            "delta_syllable_env_corr": -0.0035978758444088488,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.014747131965123117,
-            "wall_s_per_audio_min": 0.3539311671629548
+            "wall_s": 0.03015213500111713,
+            "wall_s_per_audio_min": 0.7236512400268111
           }
         }
       },
@@ -1216,8 +1224,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -2.5105950018353833,
-            "si_sdr_out_db": -2.5105950018353833,
+            "si_sdr_in_db": -2.510595001835267,
+            "si_sdr_out_db": -2.510595001835267,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8813711059091456,
             "stoi_proxy_out": 0.8813711059091456,
@@ -1228,23 +1236,23 @@
             "spectral_lsd_in_db": 29.779689975357222,
             "spectral_lsd_out_db": 29.779689975357222,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.7593213996400506,
-            "syllable_env_corr_out": 0.7593213996400506,
+            "syllable_env_corr_in": 0.759321399639852,
+            "syllable_env_corr_out": 0.759321399639852,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.1873024050146341e-05,
-            "wall_s_per_audio_min": 0.0002849525772035122
+            "wall_s": 1.335999695584178e-05,
+            "wall_s_per_audio_min": 0.0003206399269402027
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -2.5105950018353833,
-            "si_sdr_out_db": -2.293592944670906,
-            "si_sdri_db": 0.2170020571644775,
+            "si_sdr_in_db": -2.510595001835267,
+            "si_sdr_out_db": -2.29359294467055,
+            "si_sdri_db": 0.21700205716471688,
             "stoi_proxy_in": 0.8813711059091456,
             "stoi_proxy_out": 0.8784592633936447,
             "delta_stoi_proxy": -0.0029118425155009175,
@@ -1254,23 +1262,23 @@
             "spectral_lsd_in_db": 29.779689975357222,
             "spectral_lsd_out_db": 28.944743087905902,
             "delta_spectral_lsd_db": -0.83494688745132,
-            "syllable_env_corr_in": 0.7593213996400506,
-            "syllable_env_corr_out": 0.7855902381185775,
-            "delta_syllable_env_corr": 0.0262688384785269,
+            "syllable_env_corr_in": 0.759321399639852,
+            "syllable_env_corr_out": 0.7855902381185901,
+            "delta_syllable_env_corr": 0.026268838478738066,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09758673404576257,
-            "wall_s_per_audio_min": 2.3420816170983016
+            "wall_s": 0.2070463189993461,
+            "wall_s_per_audio_min": 4.969111655984307
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -2.5105950018353833,
-            "si_sdr_out_db": -2.370685594135394,
-            "si_sdri_db": 0.13990940769998916,
+            "si_sdr_in_db": -2.510595001835267,
+            "si_sdr_out_db": -2.370685594135213,
+            "si_sdri_db": 0.139909407700054,
             "stoi_proxy_in": 0.8813711059091456,
             "stoi_proxy_out": 0.8702056160720139,
             "delta_stoi_proxy": -0.011165489837131726,
@@ -1280,15 +1288,15 @@
             "spectral_lsd_in_db": 29.779689975357222,
             "spectral_lsd_out_db": 26.382611352114782,
             "delta_spectral_lsd_db": -3.3970786232424395,
-            "syllable_env_corr_in": 0.7593213996400506,
-            "syllable_env_corr_out": 0.762828095625385,
-            "delta_syllable_env_corr": 0.0035066959853343738,
+            "syllable_env_corr_in": 0.759321399639852,
+            "syllable_env_corr_out": 0.7628280956251932,
+            "delta_syllable_env_corr": 0.003506695985341146,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.013370749016758054,
-            "wall_s_per_audio_min": 0.3208979764021933
+            "wall_s": 0.04304069300269475,
+            "wall_s_per_audio_min": 1.032976632064674
           }
         }
       },
@@ -1308,8 +1316,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.7577192727279627,
-            "si_sdr_out_db": -3.7577192727279627,
+            "si_sdr_in_db": -3.7577192727280826,
+            "si_sdr_out_db": -3.7577192727280826,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8580650709169535,
             "stoi_proxy_out": 0.8580650709169535,
@@ -1320,49 +1328,49 @@
             "spectral_lsd_in_db": 36.90351681712127,
             "spectral_lsd_out_db": 36.90351681712127,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.7521887236490569,
-            "syllable_env_corr_out": 0.7521887236490569,
+            "syllable_env_corr_in": 0.7521887236488987,
+            "syllable_env_corr_out": 0.7521887236488987,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 2.8634967748075724e-05,
-            "wall_s_per_audio_min": 0.0006872392259538174
+            "wall_s": 6.166099774418399e-05,
+            "wall_s_per_audio_min": 0.0014798639458604157
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.7577192727279627,
-            "si_sdr_out_db": -3.413941863198276,
-            "si_sdri_db": 0.34377740952968683,
+            "si_sdr_in_db": -3.7577192727280826,
+            "si_sdr_out_db": -3.413941863198495,
+            "si_sdri_db": 0.3437774095295878,
             "stoi_proxy_in": 0.8580650709169535,
-            "stoi_proxy_out": 0.8641824815468142,
-            "delta_stoi_proxy": 0.006117410629860709,
+            "stoi_proxy_out": 0.8641824815468143,
+            "delta_stoi_proxy": 0.00611741062986082,
             "formant_drift_in_hz": 175.42989417989418,
             "formant_drift_out_hz": 171.95767195767195,
             "delta_formant_drift_hz": -3.4722222222222285,
             "spectral_lsd_in_db": 36.90351681712127,
-            "spectral_lsd_out_db": 36.18719533409237,
-            "delta_spectral_lsd_db": -0.7163214830288993,
-            "syllable_env_corr_in": 0.7521887236490569,
-            "syllable_env_corr_out": 0.8135682401518998,
-            "delta_syllable_env_corr": 0.0613795165028429,
+            "spectral_lsd_out_db": 36.18719533409238,
+            "delta_spectral_lsd_db": -0.7163214830288922,
+            "syllable_env_corr_in": 0.7521887236488987,
+            "syllable_env_corr_out": 0.8135682401517872,
+            "delta_syllable_env_corr": 0.06137951650288853,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.12988698098342866,
-            "wall_s_per_audio_min": 3.1172875436022878
+            "wall_s": 0.2593154610003694,
+            "wall_s_per_audio_min": 6.2235710640088655
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -3.7577192727279627,
-            "si_sdr_out_db": -3.6158203210061908,
-            "si_sdri_db": 0.14189895172177192,
+            "si_sdr_in_db": -3.7577192727280826,
+            "si_sdr_out_db": -3.615820321006283,
+            "si_sdri_db": 0.14189895172179945,
             "stoi_proxy_in": 0.8580650709169535,
             "stoi_proxy_out": 0.8483074710835483,
             "delta_stoi_proxy": -0.009757599833405184,
@@ -1372,15 +1380,15 @@
             "spectral_lsd_in_db": 36.90351681712127,
             "spectral_lsd_out_db": 33.328247939251746,
             "delta_spectral_lsd_db": -3.575268877869526,
-            "syllable_env_corr_in": 0.7521887236490569,
-            "syllable_env_corr_out": 0.7500024859100254,
-            "delta_syllable_env_corr": -0.0021862377390314824,
+            "syllable_env_corr_in": 0.7521887236488987,
+            "syllable_env_corr_out": 0.7500024859101112,
+            "delta_syllable_env_corr": -0.0021862377387874554,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.013543051027227193,
-            "wall_s_per_audio_min": 0.32503322465345263
+            "wall_s": 0.05457401099920389,
+            "wall_s_per_audio_min": 1.3097762639808934
           }
         }
       },
@@ -1412,15 +1420,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 2.5841000024229288e-05,
-            "wall_s_per_audio_min": 0.0006201840005815029
+            "wall_s": 5.9939000493614e-05,
+            "wall_s_per_audio_min": 0.001438536011846736
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
@@ -1438,15 +1446,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.00111733702942729,
-            "wall_s_per_audio_min": 0.02681608870625496
+            "wall_s": 0.0019248299977334682,
+            "wall_s_per_audio_min": 0.04619591994560324
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
@@ -1464,15 +1472,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0011554709635674953,
-            "wall_s_per_audio_min": 0.02773130312561989
+            "wall_s": 0.00228557000082219,
+            "wall_s_per_audio_min": 0.054853680019732565
           }
         }
       },
@@ -1504,15 +1512,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.201301347464323e-05,
-            "wall_s_per_audio_min": 0.00028831232339143753
+            "wall_s": 3.7289999454515055e-05,
+            "wall_s_per_audio_min": 0.0008949599869083613
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
@@ -1530,15 +1538,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0011357750045135617,
-            "wall_s_per_audio_min": 0.02725860010832548
+            "wall_s": 0.0039052389984135516,
+            "wall_s_per_audio_min": 0.09372573596192524
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
@@ -1556,15 +1564,15 @@
             "spectral_lsd_in_db": 0.0,
             "spectral_lsd_out_db": 0.0,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 1.0,
-            "syllable_env_corr_out": 1.0,
+            "syllable_env_corr_in": 0.9999999999999999,
+            "syllable_env_corr_out": 0.9999999999999999,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": 0.0,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0011716050212271512,
-            "wall_s_per_audio_min": 0.028118520509451628
+            "wall_s": 0.002925740001956001,
+            "wall_s_per_audio_min": 0.07021776004694402
           }
         }
       },
@@ -1603,8 +1611,8 @@
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 2.2837950382381678e-05,
-            "wall_s_per_audio_min": 0.0005481108091771603
+            "wall_s": 2.4709999706828967e-05,
+            "wall_s_per_audio_min": 0.0005930399929638952
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
@@ -1629,8 +1637,8 @@
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.001126974995713681,
-            "wall_s_per_audio_min": 0.027047399897128344
+            "wall_s": 0.014716738001880003,
+            "wall_s_per_audio_min": 0.3532017120451201
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
@@ -1655,8 +1663,8 @@
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0011362649966031313,
-            "wall_s_per_audio_min": 0.02727035991847515
+            "wall_s": 0.0030326699998113327,
+            "wall_s_per_audio_min": 0.07278407999547198
           }
         }
       },
@@ -1676,8 +1684,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -6.525226930857477,
-            "si_sdr_out_db": -6.525226930857477,
+            "si_sdr_in_db": -6.52522693085732,
+            "si_sdr_out_db": -6.52522693085732,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8599880902607423,
             "stoi_proxy_out": 0.8599880902607423,
@@ -1688,49 +1696,49 @@
             "spectral_lsd_in_db": 38.57965656092525,
             "spectral_lsd_out_db": 38.57965656092525,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.5446136316512228,
-            "syllable_env_corr_out": 0.5446136316512228,
+            "syllable_env_corr_in": 0.5446136316513396,
+            "syllable_env_corr_out": 0.5446136316513396,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.1455034837126732e-05,
-            "wall_s_per_audio_min": 0.00027492083609104156
+            "wall_s": 4.2339997889939696e-05,
+            "wall_s_per_audio_min": 0.0010161599493585527
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -6.525226930857477,
-            "si_sdr_out_db": -6.149004620422794,
-            "si_sdri_db": 0.37622231043468357,
+            "si_sdr_in_db": -6.52522693085732,
+            "si_sdr_out_db": -6.149004620422632,
+            "si_sdri_db": 0.376222310434688,
             "stoi_proxy_in": 0.8599880902607423,
-            "stoi_proxy_out": 0.8625352825370363,
-            "delta_stoi_proxy": 0.0025471922762939636,
+            "stoi_proxy_out": 0.8625352825370359,
+            "delta_stoi_proxy": 0.0025471922762936305,
             "formant_drift_in_hz": 264.7982804232804,
             "formant_drift_out_hz": 272.15608465608466,
             "delta_formant_drift_hz": 7.357804232804256,
             "spectral_lsd_in_db": 38.57965656092525,
             "spectral_lsd_out_db": 37.883736222532875,
             "delta_spectral_lsd_db": -0.6959203383923764,
-            "syllable_env_corr_in": 0.5446136316512228,
-            "syllable_env_corr_out": 0.67371821134276,
-            "delta_syllable_env_corr": 0.1291045796915372,
+            "syllable_env_corr_in": 0.5446136316513396,
+            "syllable_env_corr_out": 0.6737182113428004,
+            "delta_syllable_env_corr": 0.12910457969146083,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.0943864900036715,
-            "wall_s_per_audio_min": 2.265275760088116
+            "wall_s": 0.264255640002375,
+            "wall_s_per_audio_min": 6.342135360057
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -6.525226930857477,
-            "si_sdr_out_db": -6.377118932547631,
-            "si_sdri_db": 0.1481079983098459,
+            "si_sdr_in_db": -6.52522693085732,
+            "si_sdr_out_db": -6.377118932547596,
+            "si_sdri_db": 0.1481079983097242,
             "stoi_proxy_in": 0.8599880902607423,
             "stoi_proxy_out": 0.8389474488351364,
             "delta_stoi_proxy": -0.02104064142560591,
@@ -1740,15 +1748,15 @@
             "spectral_lsd_in_db": 38.57965656092525,
             "spectral_lsd_out_db": 35.128556461209,
             "delta_spectral_lsd_db": -3.4511000997162498,
-            "syllable_env_corr_in": 0.5446136316512228,
-            "syllable_env_corr_out": 0.5372470810998391,
-            "delta_syllable_env_corr": -0.007366550551383688,
+            "syllable_env_corr_in": 0.5446136316513396,
+            "syllable_env_corr_out": 0.5372470811000875,
+            "delta_syllable_env_corr": -0.007366550551252127,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.015864259039517492,
-            "wall_s_per_audio_min": 0.3807422169484198
+            "wall_s": 0.04349356400052784,
+            "wall_s_per_audio_min": 1.0438455360126682
           }
         }
       },
@@ -1768,8 +1776,8 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.3314305587122468,
-            "si_sdr_out_db": -1.3314305587122468,
+            "si_sdr_in_db": -1.33143055871193,
+            "si_sdr_out_db": -1.33143055871193,
             "si_sdri_db": 0.0,
             "stoi_proxy_in": 0.8595957359774901,
             "stoi_proxy_out": 0.8595957359774901,
@@ -1780,49 +1788,49 @@
             "spectral_lsd_in_db": 34.858697982254355,
             "spectral_lsd_out_db": 34.858697982254355,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.8309626607276074,
-            "syllable_env_corr_out": 0.8309626607276074,
+            "syllable_env_corr_in": 0.8309626607277308,
+            "syllable_env_corr_out": 0.8309626607277308,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.0894960723817348e-05,
-            "wall_s_per_audio_min": 0.00026147905737161636
+            "wall_s": 6.378100079018623e-05,
+            "wall_s_per_audio_min": 0.0015307440189644694
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.3314305587122468,
-            "si_sdr_out_db": -1.6290554152322003,
-            "si_sdri_db": -0.2976248565199535,
+            "si_sdr_in_db": -1.33143055871193,
+            "si_sdr_out_db": -1.6290554152320635,
+            "si_sdri_db": -0.2976248565201336,
             "stoi_proxy_in": 0.8595957359774901,
-            "stoi_proxy_out": 0.8595298254618735,
-            "delta_stoi_proxy": -6.591051561655181e-05,
+            "stoi_proxy_out": 0.8595298254618733,
+            "delta_stoi_proxy": -6.591051561677386e-05,
             "formant_drift_in_hz": 181.4649470899471,
             "formant_drift_out_hz": 180.55555555555554,
             "delta_formant_drift_hz": -0.9093915343915455,
             "spectral_lsd_in_db": 34.858697982254355,
-            "spectral_lsd_out_db": 34.15418453563725,
-            "delta_spectral_lsd_db": -0.7045134466171064,
-            "syllable_env_corr_in": 0.8309626607276074,
-            "syllable_env_corr_out": 0.8379877325480456,
-            "delta_syllable_env_corr": 0.007025071820438211,
+            "spectral_lsd_out_db": 34.154184535637256,
+            "delta_spectral_lsd_db": -0.7045134466170992,
+            "syllable_env_corr_in": 0.8309626607277308,
+            "syllable_env_corr_out": 0.8379877325481412,
+            "delta_syllable_env_corr": 0.007025071820410345,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.09192825003992766,
-            "wall_s_per_audio_min": 2.206278000958264
+            "wall_s": 0.2462396919981984,
+            "wall_s_per_audio_min": 5.9097526079567615
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.3314305587122468,
-            "si_sdr_out_db": -0.8404873522149734,
-            "si_sdri_db": 0.4909432064972734,
+            "si_sdr_in_db": -1.33143055871193,
+            "si_sdr_out_db": -0.8404873522147387,
+            "si_sdri_db": 0.49094320649719125,
             "stoi_proxy_in": 0.8595957359774901,
             "stoi_proxy_out": 0.8395315898419587,
             "delta_stoi_proxy": -0.020064146135531313,
@@ -1832,15 +1840,15 @@
             "spectral_lsd_in_db": 34.858697982254355,
             "spectral_lsd_out_db": 31.48610926974236,
             "delta_spectral_lsd_db": -3.3725887125119947,
-            "syllable_env_corr_in": 0.8309626607276074,
-            "syllable_env_corr_out": 0.8309419922988097,
-            "delta_syllable_env_corr": -2.0668428797665506e-05,
+            "syllable_env_corr_in": 0.8309626607277308,
+            "syllable_env_corr_out": 0.8309419922986502,
+            "delta_syllable_env_corr": -2.0668429080661355e-05,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.015905256965197623,
-            "wall_s_per_audio_min": 0.38172616716474295
+            "wall_s": 0.06544197000039276,
+            "wall_s_per_audio_min": 1.5706072800094262
           }
         }
       },
@@ -1860,11 +1868,11 @@
             "arm": "identity",
             "bypassed": true,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.9939754098634643,
-            "si_sdr_out_db": -1.9939754098634643,
+            "si_sdr_in_db": -1.9939754098633538,
+            "si_sdr_out_db": -1.9939754098633538,
             "si_sdri_db": 0.0,
-            "stoi_proxy_in": 0.8638075153608922,
-            "stoi_proxy_out": 0.8638075153608922,
+            "stoi_proxy_in": 0.8638075153608905,
+            "stoi_proxy_out": 0.8638075153608905,
             "delta_stoi_proxy": 0.0,
             "formant_drift_in_hz": 87.54960317460318,
             "formant_drift_out_hz": 87.54960317460318,
@@ -1872,67 +1880,67 @@
             "spectral_lsd_in_db": 23.553126606517733,
             "spectral_lsd_out_db": 23.553126606517733,
             "delta_spectral_lsd_db": 0.0,
-            "syllable_env_corr_in": 0.735296892121527,
-            "syllable_env_corr_out": 0.735296892121527,
+            "syllable_env_corr_in": 0.7352968921214637,
+            "syllable_env_corr_out": 0.7352968921214637,
             "delta_syllable_env_corr": 0.0,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 1.145398709923029e-05,
-            "wall_s_per_audio_min": 0.00027489569038152695
+            "wall_s": 6.768999810446985e-05,
+            "wall_s_per_audio_min": 0.0016245599545072764
           },
           "wpe_dereverb_cpu": {
             "arm": "wpe_dereverb_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.9939754098634643,
-            "si_sdr_out_db": -0.686621927222471,
-            "si_sdri_db": 1.3073534826409934,
-            "stoi_proxy_in": 0.8638075153608922,
-            "stoi_proxy_out": 0.8691232598745477,
-            "delta_stoi_proxy": 0.005315744513655574,
+            "si_sdr_in_db": -1.9939754098633538,
+            "si_sdr_out_db": -0.6866219272222571,
+            "si_sdri_db": 1.3073534826410966,
+            "stoi_proxy_in": 0.8638075153608905,
+            "stoi_proxy_out": 0.8691232598745512,
+            "delta_stoi_proxy": 0.005315744513660681,
             "formant_drift_in_hz": 87.54960317460318,
             "formant_drift_out_hz": 72.50330687830687,
             "delta_formant_drift_hz": -15.046296296296305,
             "spectral_lsd_in_db": 23.553126606517733,
-            "spectral_lsd_out_db": 23.10014035010742,
-            "delta_spectral_lsd_db": -0.45298625641031265,
-            "syllable_env_corr_in": 0.735296892121527,
-            "syllable_env_corr_out": 0.8073722036195184,
-            "delta_syllable_env_corr": 0.0720753114979914,
+            "spectral_lsd_out_db": 23.100140350107417,
+            "delta_spectral_lsd_db": -0.4529862564103162,
+            "syllable_env_corr_in": 0.7352968921214637,
+            "syllable_env_corr_out": 0.8073722036196084,
+            "delta_syllable_env_corr": 0.07207531149814472,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.10988079302478582,
-            "wall_s_per_audio_min": 2.6371390325948596
+            "wall_s": 0.23629364500084193,
+            "wall_s_per_audio_min": 5.671047480020206
           },
           "spectral_speech_enhancer_cpu": {
             "arm": "spectral_speech_enhancer_cpu",
             "bypassed": false,
             "is_clean_control": false,
-            "si_sdr_in_db": -1.9939754098634643,
-            "si_sdr_out_db": -1.9231047313815284,
-            "si_sdri_db": 0.07087067848193596,
-            "stoi_proxy_in": 0.8638075153608922,
-            "stoi_proxy_out": 0.853070006462956,
-            "delta_stoi_proxy": -0.010737508897936121,
+            "si_sdr_in_db": -1.9939754098633538,
+            "si_sdr_out_db": -1.9231047313813248,
+            "si_sdri_db": 0.07087067848202899,
+            "stoi_proxy_in": 0.8638075153608905,
+            "stoi_proxy_out": 0.8530700064629484,
+            "delta_stoi_proxy": -0.010737508897942116,
             "formant_drift_in_hz": 87.54960317460318,
             "formant_drift_out_hz": 81.51455026455027,
             "delta_formant_drift_hz": -6.035052910052912,
             "spectral_lsd_in_db": 23.553126606517733,
-            "spectral_lsd_out_db": 21.121396713312798,
-            "delta_spectral_lsd_db": -2.4317298932049347,
-            "syllable_env_corr_in": 0.735296892121527,
-            "syllable_env_corr_out": 0.733519283253337,
-            "delta_syllable_env_corr": -0.001777608868190006,
+            "spectral_lsd_out_db": 21.121396713312773,
+            "delta_spectral_lsd_db": -2.4317298932049596,
+            "syllable_env_corr_in": 0.7352968921214637,
+            "syllable_env_corr_out": 0.733519283253278,
+            "delta_syllable_env_corr": -0.001777608868185676,
             "clean_control_max_abs_err": null,
             "solver_fallback": false,
             "solver_fallback_bins": 0,
             "input_mutated": false,
-            "wall_s": 0.014245803991798311,
-            "wall_s_per_audio_min": 0.3418992958031595
+            "wall_s": 0.029553026000940008,
+            "wall_s_per_audio_min": 0.7092726240225602
           }
         }
       }
@@ -1949,9 +1957,9 @@
     "colab_launched": false,
     "toolchain": {
       "python": "3.12.3",
-      "numpy": "2.5.2",
-      "scipy": "1.17.1",
-      "ffmpeg": "125907-ga7e72069f1-20260802",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "ffmpeg": "6.1.1-3ubuntu5",
       "libflac": "1.4.3",
       "platform": "x86_64"
     },
@@ -1959,7 +1967,7 @@
       "manifest_path": "corpus/dev-e8-stems-v1.json",
       "manifest_sha256": "b6e3ce4c623a355c0e9f5bb2ec6d0090547778442592428eb83812700ae63c07",
       "evaluator_path": "research/e8_stems_eval.py",
-      "evaluator_sha256": "53b7090011802df395cfbd69330b087dd05a893331bd37e17ccdd6dc7189422c"
+      "evaluator_sha256": "f966868b838457bdbf799206f906facb818de6582aa2eb5c506e682dd074c876"
     },
     "invariants": {
       "total_runs": 27,
@@ -1984,7 +1992,7 @@
         "colab_connection_not_authorized_or_configured"
       ],
       "environment_audit": {
-        "torch_version": "2.14.1+cpu",
+        "torch_version": null,
         "cuda_available": false,
         "local_stem_weights_found": [],
         "colab_authorized": false
@@ -2097,102 +2105,102 @@
         "identity": {
           "n_cases": 4,
           "is_oracle": false,
-          "mean_active_si_sdr_db": -5.756180678538765,
+          "mean_active_si_sdr_db": -5.756180678538771,
           "mean_active_leakage_db": 5.726584467430822,
           "max_mix_recon_err": 0.0,
           "mean_mix_recon_rms_db": -382.22101923796896,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 1.4231984687966568,
+              "mean_si_sdr_db": 1.4231984687970294,
               "mean_leakage_db": -1.472449359116336,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": -9.81814326946402,
+              "mean_si_sdr_db": -9.818143269464416,
               "mean_leakage_db": 9.772419891544422,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": -8.381916901914444,
+              "mean_si_sdr_db": -8.381916901914433,
               "mean_leakage_db": 8.459619605979281,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": -6.247861011573255,
+              "mean_si_sdr_db": -6.247861011573264,
               "mean_leakage_db": 6.146747731315919,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 0.33617458830121905
+          "mean_wall_s_per_audio_min": 1.3083481019930332
         },
         "hpss_band_separator_cpu": {
           "n_cases": 4,
           "is_oracle": false,
-          "mean_active_si_sdr_db": 4.617495515795796,
+          "mean_active_si_sdr_db": 4.617495515795788,
           "mean_active_leakage_db": -7.71951668166453,
           "max_mix_recon_err": 3.3306690738754696e-16,
           "mean_mix_recon_rms_db": -313.19593056615037,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 9.657643393543061,
+              "mean_si_sdr_db": 9.657643393543623,
               "mean_leakage_db": -12.373075124461192,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": -2.951618610686616,
+              "mean_si_sdr_db": -2.9516186106872007,
               "mean_leakage_db": -0.1750602412729655,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": 2.9866509367832714,
+              "mean_si_sdr_db": 2.986650936783274,
               "mean_leakage_db": -3.9040560519398175,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": 8.777306343543469,
+              "mean_si_sdr_db": 8.777306343543462,
               "mean_leakage_db": -14.425875308984144,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 5.978469048044644
+          "mean_wall_s_per_audio_min": 13.384197084014886
         },
         "oracle_irm_upper_bound": {
           "n_cases": 4,
           "is_oracle": true,
-          "mean_active_si_sdr_db": 13.413290526384468,
+          "mean_active_si_sdr_db": 13.413290526384401,
           "mean_active_leakage_db": -16.70564868555848,
           "max_mix_recon_err": 3.3306690738754696e-16,
           "mean_mix_recon_rms_db": -312.8251552445836,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 17.01585976901173,
+              "mean_si_sdr_db": 17.015859769011954,
               "mean_leakage_db": -18.257438679341032,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": 11.959383165474868,
+              "mean_si_sdr_db": 11.959383165474385,
               "mean_leakage_db": -13.457359989782045,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": 11.955559597829746,
+              "mean_si_sdr_db": 11.955559597829748,
               "mean_leakage_db": -17.265269062522336,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": 12.722359573221528,
+              "mean_si_sdr_db": 12.72235957322152,
               "mean_leakage_db": -17.842527010588505,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 2.783702675951645
+          "mean_wall_s_per_audio_min": 7.708443767987774
         }
       },
       "sparse_clean_stem_control": {
         "identity": {
           "n_cases": 2,
           "is_oracle": false,
-          "mean_active_si_sdr_db": 29.811358546702518,
+          "mean_active_si_sdr_db": 29.811358546702916,
           "mean_active_leakage_db": -45.0,
           "max_mix_recon_err": 0.0,
           "mean_mix_recon_rms_db": -377.77668535687013,
@@ -2203,12 +2211,12 @@
               "mean_false_leakage_dbfs": -36.400089869743915
             },
             "drums": {
-              "mean_si_sdr_db": -1.4867210824881747,
+              "mean_si_sdr_db": -1.4867210824865844,
               "mean_leakage_db": 1.0611680012138982,
               "mean_false_leakage_dbfs": -32.1289390696343
             },
             "bass": {
-              "mean_si_sdr_db": 0.7321552692982541,
+              "mean_si_sdr_db": 0.7321552692982549,
               "mean_leakage_db": -1.0611680012138986,
               "mean_false_leakage_dbfs": -32.1289390696343
             },
@@ -2218,28 +2226,28 @@
               "mean_false_leakage_dbfs": -34.264514469689104
             }
           },
-          "mean_wall_s_per_audio_min": 0.23282964038662612
+          "mean_wall_s_per_audio_min": 0.4255075800610939
         },
         "hpss_band_separator_cpu": {
           "n_cases": 2,
           "is_oracle": false,
-          "mean_active_si_sdr_db": 9.167113140478454,
+          "mean_active_si_sdr_db": 9.167113140480085,
           "mean_active_leakage_db": -50.53392298000693,
           "max_mix_recon_err": 2.220446049250313e-16,
           "mean_mix_recon_rms_db": -313.28954630993223,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 15.560475803598695,
+              "mean_si_sdr_db": 15.56047580360137,
               "mean_leakage_db": -90.0,
               "mean_false_leakage_dbfs": -43.50163320361222
             },
             "drums": {
-              "mean_si_sdr_db": 1.8107047803625462,
+              "mean_si_sdr_db": 1.810704780363743,
               "mean_leakage_db": -17.696567155750202,
               "mean_false_leakage_dbfs": -36.784134464919546
             },
             "bass": {
-              "mean_si_sdr_db": 3.7367961743538807,
+              "mean_si_sdr_db": 3.7367961743538536,
               "mean_leakage_db": -4.439124764277513,
               "mean_false_leakage_dbfs": -41.9672489022992
             },
@@ -2249,12 +2257,12 @@
               "mean_false_leakage_dbfs": -61.08073952984287
             }
           },
-          "mean_wall_s_per_audio_min": 5.9243184719234705
+          "mean_wall_s_per_audio_min": 10.355153640004573
         },
         "oracle_irm_upper_bound": {
           "n_cases": 2,
           "is_oracle": true,
-          "mean_active_si_sdr_db": 35.05603528794583,
+          "mean_active_si_sdr_db": 35.056035287946024,
           "mean_active_leakage_db": -51.654524565890355,
           "max_mix_recon_err": 2.7755575615628914e-16,
           "mean_mix_recon_rms_db": -312.66684841633764,
@@ -2265,12 +2273,12 @@
               "mean_false_leakage_dbfs": -221.88201373358334
             },
             "drums": {
-              "mean_si_sdr_db": 9.625551062506613,
+              "mean_si_sdr_db": 9.625551062507375,
               "mean_leakage_db": -11.28570939058478,
               "mean_false_leakage_dbfs": -224.54151210749257
             },
             "bass": {
-              "mean_si_sdr_db": 10.598590089276719,
+              "mean_si_sdr_db": 10.59859008927672,
               "mean_leakage_db": -15.332388872976658,
               "mean_false_leakage_dbfs": -224.54151210749257
             },
@@ -2280,102 +2288,102 @@
               "mean_false_leakage_dbfs": -223.21176292053795
             }
           },
-          "mean_wall_s_per_audio_min": 2.5819186200387776
+          "mean_wall_s_per_audio_min": 6.43598038800701
         }
       },
       "ood_stems": {
         "identity": {
           "n_cases": 3,
           "is_oracle": false,
-          "mean_active_si_sdr_db": -5.663728943205748,
+          "mean_active_si_sdr_db": -5.663728943205723,
           "mean_active_leakage_db": 5.645754708456477,
           "max_mix_recon_err": 0.0,
           "mean_mix_recon_rms_db": -382.95084651480175,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 0.07106739272473354,
+              "mean_si_sdr_db": 0.07106739272471015,
               "mean_leakage_db": -0.06089527607754223,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": -8.60107681117475,
+              "mean_si_sdr_db": -8.60107681117462,
               "mean_leakage_db": 8.559269765410049,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": -8.966853637335817,
+              "mean_si_sdr_db": -8.966853637335822,
               "mean_leakage_db": 8.920002892592464,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": -5.158052717037162,
+              "mean_si_sdr_db": -5.158052717037164,
               "mean_leakage_db": 5.164641451900941,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 0.24287463957443833
+          "mean_wall_s_per_audio_min": 0.5571885600220412
         },
         "hpss_band_separator_cpu": {
           "n_cases": 3,
           "is_oracle": false,
-          "mean_active_si_sdr_db": -1.825859698125725,
+          "mean_active_si_sdr_db": -1.8258596981254989,
           "mean_active_leakage_db": -1.6246820111672662,
           "max_mix_recon_err": 3.3306690738754696e-16,
           "mean_mix_recon_rms_db": -313.107037207956,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 6.076806188503171,
+              "mean_si_sdr_db": 6.076806188503348,
               "mean_leakage_db": -7.89790141858272,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": -1.4156426637899397,
+              "mean_si_sdr_db": -1.415642663789199,
               "mean_leakage_db": -1.5616746772333203,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": 2.9331495667305867,
+              "mean_si_sdr_db": 2.9331495667305862,
               "mean_leakage_db": -3.794143753343025,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": -14.89775188394672,
+              "mean_si_sdr_db": -14.89775188394673,
               "mean_leakage_db": 6.7549918044899995,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 6.1924304640851915
+          "mean_wall_s_per_audio_min": 11.092051447980339
         },
         "oracle_irm_upper_bound": {
           "n_cases": 3,
           "is_oracle": true,
-          "mean_active_si_sdr_db": 12.439255382929034,
+          "mean_active_si_sdr_db": 12.439255382929153,
           "mean_active_leakage_db": -15.800037949976423,
           "max_mix_recon_err": 3.3306690738754696e-16,
           "mean_mix_recon_rms_db": -312.84441340044344,
           "per_stem": {
             "vocals": {
-              "mean_si_sdr_db": 14.838318615865091,
+              "mean_si_sdr_db": 14.838318615865015,
               "mean_leakage_db": -15.794638093650155,
               "mean_false_leakage_dbfs": null
             },
             "drums": {
-              "mean_si_sdr_db": 12.1570373624848,
+              "mean_si_sdr_db": 12.157037362485362,
               "mean_leakage_db": -14.112445117217115,
               "mean_false_leakage_dbfs": null
             },
             "bass": {
-              "mean_si_sdr_db": 11.123721859826565,
+              "mean_si_sdr_db": 11.123721859826558,
               "mean_leakage_db": -17.036485120160446,
               "mean_false_leakage_dbfs": null
             },
             "other": {
-              "mean_si_sdr_db": 11.63794369353967,
+              "mean_si_sdr_db": 11.637943693539677,
               "mean_leakage_db": -16.256583468877974,
               "mean_false_leakage_dbfs": null
             }
           },
-          "mean_wall_s_per_audio_min": 2.826936287805438
+          "mean_wall_s_per_audio_min": 8.637954936013557
         }
       }
     },
@@ -2397,37 +2405,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -382.2325430646496,
-            "mean_active_si_sdr_db": -5.675276686234991,
+            "mean_active_si_sdr_db": -5.67527668623476,
             "mean_active_leakage_db": 5.675118456678727,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 1.1938692297248368,
+                "si_sdr_db": 1.1938692297257385,
                 "inter_stem_leakage_db": -1.326425983534466,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -9.33977085657213,
+                "si_sdr_db": -9.339770856572109,
                 "inter_stem_leakage_db": 9.541452482877098,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -8.022179389295252,
+                "si_sdr_db": -8.022179389295243,
                 "inter_stem_leakage_db": 8.272284195107373,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -6.53302572879742,
+                "si_sdr_db": -6.533025728797426,
                 "inter_stem_leakage_db": 6.213163132264907,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.02593447099206969,
-            "wall_s_per_audio_min": 0.6224273038096726
+            "wall_s": 0.10986509400026989,
+            "wall_s_per_audio_min": 2.6367622560064774
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -2435,37 +2443,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -313.1964311851976,
-            "mean_active_si_sdr_db": 4.643730743394054,
+            "mean_active_si_sdr_db": 4.643730743394698,
             "mean_active_leakage_db": -7.741988767180693,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 9.910364738628456,
+                "si_sdr_db": 9.910364738630147,
                 "inter_stem_leakage_db": -11.943779874235858,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -3.2141638482466037,
+                "si_sdr_db": -3.214163848245744,
                 "inter_stem_leakage_db": -0.3210369988401883,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 2.90276174298259,
+                "si_sdr_db": 2.9027617429826136,
                 "inter_stem_leakage_db": -3.7086084715722722,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 8.97596034021177,
+                "si_sdr_db": 8.97596034021178,
                 "inter_stem_leakage_db": -14.994529724074452,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.22882180899614468,
-            "wall_s_per_audio_min": 5.491723415907472
+            "wall_s": 0.6090530370020133,
+            "wall_s_per_audio_min": 14.61727288804832
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -2473,37 +2481,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.220446049250313e-16,
             "mix_recon_rms_db": -312.84747545911875,
-            "mean_active_si_sdr_db": 13.734858152204053,
+            "mean_active_si_sdr_db": 13.734858152204428,
             "mean_active_leakage_db": -17.00274599177075,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 16.857359520521598,
+                "si_sdr_db": 16.857359520522234,
                 "inter_stem_leakage_db": -18.058237638704835,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 12.864075002846267,
+                "si_sdr_db": 12.864075002847123,
                 "inter_stem_leakage_db": -13.540627372218522,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 12.73509504018847,
+                "si_sdr_db": 12.735095040188467,
                 "inter_stem_leakage_db": -18.58261672816449,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 12.482903045259876,
+                "si_sdr_db": 12.482903045259892,
                 "inter_stem_leakage_db": -17.829502227995167,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.12146839901106432,
-            "wall_s_per_audio_min": 2.9152415762655437
+            "wall_s": 0.3384811190007895,
+            "wall_s_per_audio_min": 8.123546856018947
           }
         }
       },
@@ -2524,37 +2532,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -382.16850408883084,
-            "mean_active_si_sdr_db": -5.869013360483886,
+            "mean_active_si_sdr_db": -5.869013360483928,
             "mean_active_leakage_db": 5.657271658559257,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 1.4164756546734294,
+                "si_sdr_db": 1.4164756546737647,
                 "inter_stem_leakage_db": -1.5188605308389593,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -9.852030976192315,
+                "si_sdr_db": -9.852030976192832,
                 "inter_stem_leakage_db": 9.538983993367573,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -8.663258384749524,
+                "si_sdr_db": -8.663258384749518,
                 "inter_stem_leakage_db": 8.489094681645787,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -6.3772397356671355,
+                "si_sdr_db": -6.377239735667127,
                 "inter_stem_leakage_db": 6.1198684900626255,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.010001347051002085,
-            "wall_s_per_audio_min": 0.24003232922405005
+            "wall_s": 0.0406499629971222,
+            "wall_s_per_audio_min": 0.9755991119309328
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -2562,37 +2570,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.220446049250313e-16,
             "mix_recon_rms_db": -313.29305231457823,
-            "mean_active_si_sdr_db": 3.5470842898666417,
+            "mean_active_si_sdr_db": 3.5470842898665333,
             "mean_active_leakage_db": -6.460896036391557,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 8.528714387420592,
+                "si_sdr_db": 8.528714387421573,
                 "inter_stem_leakage_db": -12.110960638180346,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -3.885652722112099,
+                "si_sdr_db": -3.885652722113493,
                 "inter_stem_leakage_db": 1.076819385501476,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 2.4208883354343285,
+                "si_sdr_db": 2.420888335434304,
                 "inter_stem_leakage_db": -3.3373922388198496,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 7.124387158723744,
+                "si_sdr_db": 7.124387158723749,
                 "inter_stem_leakage_db": -11.472050654067509,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.20391869900049642,
-            "wall_s_per_audio_min": 4.894048776011914
+            "wall_s": 0.5739413240007707,
+            "wall_s_per_audio_min": 13.774591776018497
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -2600,37 +2608,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.7755575615628914e-16,
             "mix_recon_rms_db": -312.8694069521062,
-            "mean_active_si_sdr_db": 11.949005139670875,
+            "mean_active_si_sdr_db": 11.94900513967091,
             "mean_active_leakage_db": -15.725316168901081,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 15.947412175245237,
+                "si_sdr_db": 15.94741217524621,
                 "inter_stem_leakage_db": -17.723647338092004,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 10.185780158828797,
+                "si_sdr_db": 10.185780158827992,
                 "inter_stem_leakage_db": -11.967428629616377,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 10.588225273385696,
+                "si_sdr_db": 10.588225273385682,
                 "inter_stem_leakage_db": -16.517298311427126,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 11.074602951223776,
+                "si_sdr_db": 11.074602951223753,
                 "inter_stem_leakage_db": -16.692890396468822,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.1167814219952561,
-            "wall_s_per_audio_min": 2.8027541278861463
+            "wall_s": 0.25038176300222403,
+            "wall_s_per_audio_min": 6.009162312053377
           }
         }
       },
@@ -2651,37 +2659,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -382.42801148110186,
-            "mean_active_si_sdr_db": -5.545296080619651,
+            "mean_active_si_sdr_db": -5.545296080619858,
             "mean_active_leakage_db": 5.605556400265312,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 1.2193470904495807,
+                "si_sdr_db": 1.2193470904492834,
                 "inter_stem_leakage_db": -1.1464079086334058,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -9.418985885846887,
+                "si_sdr_db": -9.418985885847423,
                 "inter_stem_leakage_db": 9.257163083710894,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -7.894073971646889,
+                "si_sdr_db": -7.894073971646865,
                 "inter_stem_leakage_db": 7.987945100874266,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -6.0874715554344085,
+                "si_sdr_db": -6.087471555434427,
                 "inter_stem_leakage_db": 6.323525325109493,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.00991083198459819,
-            "wall_s_per_audio_min": 0.23785996763035655
+            "wall_s": 0.046374484001717065,
+            "wall_s_per_audio_min": 1.1129876160412095
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -2689,37 +2697,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.7755575615628914e-16,
             "mix_recon_rms_db": -313.22164606991237,
-            "mean_active_si_sdr_db": 4.4992833657195215,
+            "mean_active_si_sdr_db": 4.499283365719116,
             "mean_active_leakage_db": -7.73729570369297,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 9.70349770584512,
+                "si_sdr_db": 9.703497705844303,
                 "inter_stem_leakage_db": -13.652474182237572,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -3.1707493037280727,
+                "si_sdr_db": -3.1707493037288605,
                 "inter_stem_leakage_db": 0.36814044207353513,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 3.308489404542419,
+                "si_sdr_db": 3.3084894045424256,
                 "inter_stem_leakage_db": -3.6985015046617224,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 8.15589565621862,
+                "si_sdr_db": 8.155895656218595,
                 "inter_stem_leakage_db": -13.966347569946125,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.28272218303754926,
-            "wall_s_per_audio_min": 6.785332392901182
+            "wall_s": 0.551454577002005,
+            "wall_s_per_audio_min": 13.234909848048119
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -2727,24 +2735,24 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -312.84165553064577,
-            "mean_active_si_sdr_db": 12.507986776413446,
+            "mean_active_si_sdr_db": 12.50798677641303,
             "mean_active_leakage_db": -14.925359055094013,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 17.21160585414713,
+                "si_sdr_db": 17.21160585414612,
                 "inter_stem_leakage_db": -18.326708624146583,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 9.110598283040105,
+                "si_sdr_db": 9.110598283039437,
                 "inter_stem_leakage_db": -10.73434997408234,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 10.23055235388548,
+                "si_sdr_db": 10.230552353885493,
                 "inter_stem_leakage_db": -14.167144296611603,
                 "false_leakage_dbfs": null
               },
@@ -2756,8 +2764,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.11561568401521072,
-            "wall_s_per_audio_min": 2.7747764163650572
+            "wall_s": 0.29865568499735673,
+            "wall_s_per_audio_min": 7.1677364399365615
           }
         }
       },
@@ -2778,37 +2786,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -382.0550183172934,
-            "mean_active_si_sdr_db": -5.935136586816534,
+            "mean_active_si_sdr_db": -5.9351365868165376,
             "mean_active_leakage_db": 5.968391354219991,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 1.8631019003387799,
+                "si_sdr_db": 1.86310190033933,
                 "inter_stem_leakage_db": -1.8981030134585122,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -10.66178535924475,
+                "si_sdr_db": -10.661785359245302,
                 "inter_stem_leakage_db": 10.752080006222123,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -8.94815586196611,
+                "si_sdr_db": -8.948155861966105,
                 "inter_stem_leakage_db": 9.0891544462897,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -5.9937070263940555,
+                "si_sdr_db": -5.993707026394073,
                 "inter_stem_leakage_db": 5.9304339778266515,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.010182448022533208,
-            "wall_s_per_audio_min": 0.244378752540797
+            "wall_s": 0.021168475999729708,
+            "wall_s_per_audio_min": 0.508043423993513
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -2816,37 +2824,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -313.0725926949132,
-            "mean_active_si_sdr_db": 5.779883664202971,
+            "mean_active_si_sdr_db": 5.779883664202808,
             "mean_active_leakage_db": -8.937886219392901,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 10.487996742278078,
+                "si_sdr_db": 10.487996742278469,
                 "inter_stem_leakage_db": -11.785085803190999,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -1.5359085686596878,
+                "si_sdr_db": -1.5359085686607048,
                 "inter_stem_leakage_db": -1.8241637938266848,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 3.3144642641737496,
+                "si_sdr_db": 3.3144642641737514,
                 "inter_stem_leakage_db": -4.871721992705425,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 10.852982219019744,
+                "si_sdr_db": 10.852982219019719,
                 "inter_stem_leakage_db": -17.270573287848492,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.28094881697325036,
-            "wall_s_per_audio_min": 6.742771607358009
+            "wall_s": 0.49625057599769207,
+            "wall_s_per_audio_min": 11.91001382394461
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -2854,37 +2862,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.220446049250313e-16,
             "mix_recon_rms_db": -312.7420830364636,
-            "mean_active_si_sdr_db": 15.461312037249499,
+            "mean_active_si_sdr_db": 15.461312037249238,
             "mean_active_leakage_db": -19.16917352646807,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 18.047061526132953,
+                "si_sdr_db": 18.04706152613325,
                 "inter_stem_leakage_db": -18.921161116420706,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 15.677079217184307,
+                "si_sdr_db": 15.677079217182992,
                 "inter_stem_leakage_db": -17.58703398321094,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 14.268365723859342,
+                "si_sdr_db": 14.26836572385935,
                 "inter_stem_leakage_db": -19.79401691388612,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 13.852741681821389,
+                "si_sdr_db": 13.852741681821364,
                 "inter_stem_leakage_db": -20.37448209235452,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.11008494097040966,
-            "wall_s_per_audio_min": 2.642038583289832
+            "wall_s": 0.39722206099759205,
+            "wall_s_per_audio_min": 9.53332946394221
           }
         }
       },
@@ -2931,8 +2939,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.009642846998758614,
-            "wall_s_per_audio_min": 0.23142832797020674
+            "wall_s": 0.021465517002070555,
+            "wall_s_per_audio_min": 0.5151724080496933
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -2940,12 +2948,12 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.220446049250313e-16,
             "mix_recon_rms_db": -312.8974315820736,
-            "mean_active_si_sdr_db": 15.560475803598695,
+            "mean_active_si_sdr_db": 15.56047580360137,
             "mean_active_leakage_db": -90.0,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 15.560475803598695,
+                "si_sdr_db": 15.56047580360137,
                 "inter_stem_leakage_db": -90.0,
                 "false_leakage_dbfs": null
               },
@@ -2969,8 +2977,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.25740001897793263,
-            "wall_s_per_audio_min": 6.177600455470383
+            "wall_s": 0.3794621820015891,
+            "wall_s_per_audio_min": 9.107092368038138
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -3007,8 +3015,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.10676973703084514,
-            "wall_s_per_audio_min": 2.5624736887402833
+            "wall_s": 0.2859613860018726,
+            "wall_s_per_audio_min": 6.863073264044942
           }
         }
       },
@@ -3027,7 +3035,7 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -375.6411099568153,
-            "mean_active_si_sdr_db": -0.3772829065949603,
+            "mean_active_si_sdr_db": -0.37728290659416475,
             "mean_active_leakage_db": -2.220446049250313e-16,
             "per_stem": {
               "vocals": {
@@ -3038,13 +3046,13 @@
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -1.4867210824881747,
+                "si_sdr_db": -1.4867210824865844,
                 "inter_stem_leakage_db": 1.0611680012138982,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 0.7321552692982541,
+                "si_sdr_db": 0.7321552692982549,
                 "inter_stem_leakage_db": -1.0611680012138986,
                 "false_leakage_dbfs": null
               },
@@ -3056,8 +3064,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.00975962303346023,
-            "wall_s_per_audio_min": 0.2342309528030455
+            "wall_s": 0.013993448003020603,
+            "wall_s_per_audio_min": 0.3358427520724945
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -3065,7 +3073,7 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 1.6653345369377348e-16,
             "mix_recon_rms_db": -313.68166103779095,
-            "mean_active_si_sdr_db": 2.7737504773582136,
+            "mean_active_si_sdr_db": 2.7737504773587984,
             "mean_active_leakage_db": -11.067845960013857,
             "per_stem": {
               "vocals": {
@@ -3076,13 +3084,13 @@
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 1.8107047803625462,
+                "si_sdr_db": 1.810704780363743,
                 "inter_stem_leakage_db": -17.696567155750202,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 3.7367961743538807,
+                "si_sdr_db": 3.7367961743538536,
                 "inter_stem_leakage_db": -4.439124764277513,
                 "false_leakage_dbfs": null
               },
@@ -3094,8 +3102,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.2362931870156899,
-            "wall_s_per_audio_min": 5.671036488376558
+            "wall_s": 0.483467287998792,
+            "wall_s_per_audio_min": 11.603214911971008
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -3103,7 +3111,7 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 2.220446049250313e-16,
             "mix_recon_rms_db": -313.44571828956157,
-            "mean_active_si_sdr_db": 10.112070575891666,
+            "mean_active_si_sdr_db": 10.112070575892048,
             "mean_active_leakage_db": -13.309049131780718,
             "per_stem": {
               "vocals": {
@@ -3114,13 +3122,13 @@
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 9.625551062506613,
+                "si_sdr_db": 9.625551062507375,
                 "inter_stem_leakage_db": -11.28570939058478,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 10.598590089276719,
+                "si_sdr_db": 10.59859008927672,
                 "inter_stem_leakage_db": -15.332388872976658,
                 "false_leakage_dbfs": null
               },
@@ -3132,8 +3140,8 @@
               }
             },
             "input_mutated": false,
-            "wall_s": 0.10839014797238633,
-            "wall_s_per_audio_min": 2.601363551337272
+            "wall_s": 0.2503703129987116,
+            "wall_s_per_audio_min": 6.008887511969078
           }
         }
       },
@@ -3154,37 +3162,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -383.31347753122907,
-            "mean_active_si_sdr_db": -5.6981963262682225,
+            "mean_active_si_sdr_db": -5.698196326268622,
             "mean_active_leakage_db": 5.764273321264142,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": -0.7661502840941353,
+                "si_sdr_db": -0.7661502840932568,
                 "inter_stem_leakage_db": 0.7571551384456688,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -10.111929183312844,
+                "si_sdr_db": -10.111929183315286,
                 "inter_stem_leakage_db": 10.252145625047728,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -9.285124100630233,
+                "si_sdr_db": -9.285124100630252,
                 "inter_stem_leakage_db": 9.389716962775838,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -2.6295817370356804,
+                "si_sdr_db": -2.6295817370356946,
                 "inter_stem_leakage_db": 2.6580755587873295,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.009973481006454676,
-            "wall_s_per_audio_min": 0.23936354415491223
+            "wall_s": 0.012514977999671828,
+            "wall_s_per_audio_min": 0.30035947199212387
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -3192,37 +3200,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -313.0857705299716,
-            "mean_active_si_sdr_db": 0.40691931417378135,
+            "mean_active_si_sdr_db": 0.4069193141738935,
             "mean_active_leakage_db": -5.34533096041646,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 2.265350412183284,
+                "si_sdr_db": 2.265350412184817,
                 "inter_stem_leakage_db": -2.6835241572323607,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -2.5535100900083667,
+                "si_sdr_db": -2.5535100900094267,
                 "inter_stem_leakage_db": -0.7034829371424699,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 3.0004840289374357,
+                "si_sdr_db": 3.000484028937426,
                 "inter_stem_leakage_db": -3.893027695417727,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -1.0846470944172277,
+                "si_sdr_db": -1.0846470944172424,
                 "inter_stem_leakage_db": -14.101289051873284,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.2977191389654763,
-            "wall_s_per_audio_min": 7.145259335171431
+            "wall_s": 0.46711680899898056,
+            "wall_s_per_audio_min": 11.210803415975533
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -3230,37 +3238,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -312.93680470095717,
-            "mean_active_si_sdr_db": 12.071719436267474,
+            "mean_active_si_sdr_db": 12.07171943626756,
             "mean_active_leakage_db": -15.329674427743813,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 12.229327450162131,
+                "si_sdr_db": 12.229327450163396,
                 "inter_stem_leakage_db": -13.185412802474312,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 12.536699831283718,
+                "si_sdr_db": 12.536699831282817,
                 "inter_stem_leakage_db": -13.65267504881462,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 12.313778204332104,
+                "si_sdr_db": 12.313778204332086,
                 "inter_stem_leakage_db": -18.33721016643914,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 11.20707225929194,
+                "si_sdr_db": 11.207072259291945,
                 "inter_stem_leakage_db": -16.143399693247183,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.11043066100683063,
-            "wall_s_per_audio_min": 2.650335864163935
+            "wall_s": 0.2272399649991712,
+            "wall_s_per_audio_min": 5.453759159980109
           }
         }
       },
@@ -3281,37 +3289,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -383.7529956705497,
-            "mean_active_si_sdr_db": -5.31544651933851,
+            "mean_active_si_sdr_db": -5.315446519338781,
             "mean_active_leakage_db": 5.233762822541164,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": -1.6932060162751053,
+                "si_sdr_db": -1.693206016276778,
                 "inter_stem_leakage_db": 1.7352625678914027,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -6.125948412006271,
+                "si_sdr_db": -6.125948412005701,
                 "inter_stem_leakage_db": 5.944039509996126,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -9.82483607636322,
+                "si_sdr_db": -9.824836076363209,
                 "inter_stem_leakage_db": 9.575710307338273,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -3.617795572709444,
+                "si_sdr_db": -3.617795572709438,
                 "inter_stem_leakage_db": 3.6800389049388516,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.00996041897451505,
-            "wall_s_per_audio_min": 0.23905005538836122
+            "wall_s": 0.035231305002525914,
+            "wall_s_per_audio_min": 0.845551320060622
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -3319,37 +3327,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -313.07865285765763,
-            "mean_active_si_sdr_db": 4.77781251831017,
+            "mean_active_si_sdr_db": 4.777812518309861,
             "mean_active_leakage_db": -7.718259675612478,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 8.682690367164557,
+                "si_sdr_db": 8.682690367162603,
                 "inter_stem_leakage_db": -12.264785604880366,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 2.4117955673266094,
+                "si_sdr_db": 2.4117955673273372,
                 "inter_stem_leakage_db": -4.690429552655599,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 3.0613506619404585,
+                "si_sdr_db": 3.0613506619404496,
                 "inter_stem_leakage_db": -3.9523494484485444,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 4.955413476809052,
+                "si_sdr_db": 4.955413476809053,
                 "inter_stem_leakage_db": -9.965474096465405,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.24552990001393482,
-            "wall_s_per_audio_min": 5.892717600334436
+            "wall_s": 0.5172136219989625,
+            "wall_s_per_audio_min": 12.4131269279751
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -3357,37 +3365,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -312.7449742088474,
-            "mean_active_si_sdr_db": 13.010570399915313,
+            "mean_active_si_sdr_db": 13.010570399915004,
             "mean_active_leakage_db": -16.284974632587808,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 14.759048112954591,
+                "si_sdr_db": 14.759048112952676,
                 "inter_stem_leakage_db": -16.04441797740038,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 13.417906853512495,
+                "si_sdr_db": 13.417906853513184,
                 "inter_stem_leakage_db": -16.525596904988053,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 9.94504056901681,
+                "si_sdr_db": 9.945040569016804,
                 "inter_stem_leakage_db": -15.596467685850968,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 13.920286064177356,
+                "si_sdr_db": 13.920286064177345,
                 "inter_stem_leakage_db": -16.97341596211183,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.12390659196535125,
-            "wall_s_per_audio_min": 2.97375820716843
+            "wall_s": 0.30937843400170095,
+            "wall_s_per_audio_min": 7.425082416040823
           }
         }
       },
@@ -3408,37 +3416,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 0.0,
             "mix_recon_rms_db": -381.7860663426265,
-            "mean_active_si_sdr_db": -5.977543984010512,
+            "mean_active_si_sdr_db": -5.977543984009767,
             "mean_active_leakage_db": 5.9392279815641285,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 2.6725584785434413,
+                "si_sdr_db": 2.672558478544165,
                 "inter_stem_leakage_db": -2.6751035345696983,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -9.565352838205134,
+                "si_sdr_db": -9.565352838202868,
                 "inter_stem_leakage_db": 9.481624161186293,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": -7.790600735013994,
+                "si_sdr_db": -7.790600735014005,
                 "inter_stem_leakage_db": 7.794581407663279,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -9.226780841366361,
+                "si_sdr_db": -9.22678084136636,
                 "inter_stem_leakage_db": 9.155809891976643,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.010425429965835065,
-            "wall_s_per_audio_min": 0.25021031918004155
+            "wall_s": 0.021902287000557408,
+            "wall_s_per_audio_min": 0.5256548880133778
           },
           "hpss_band_separator_cpu": {
             "arm": "hpss_band_separator_cpu",
@@ -3446,37 +3454,37 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -313.1566882362387,
-            "mean_active_si_sdr_db": -10.662310926861126,
+            "mean_active_si_sdr_db": -10.66231092686025,
             "mean_active_leakage_db": 8.189544602527139,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 7.282377786161671,
+                "si_sdr_db": 7.282377786162625,
                 "inter_stem_leakage_db": -8.74539449363543,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": -4.105213468688062,
+                "si_sdr_db": -4.105213468685508,
                 "inter_stem_leakage_db": 0.7088884580981072,
                 "false_leakage_dbfs": null
               },
               "bass": {
                 "active": true,
-                "si_sdr_db": 2.737614009313865,
+                "si_sdr_db": 2.737614009313884,
                 "inter_stem_leakage_db": -3.5370541161628037,
                 "false_leakage_dbfs": null
               },
               "other": {
                 "active": true,
-                "si_sdr_db": -48.56402203423198,
+                "si_sdr_db": -48.564022034232,
                 "inter_stem_leakage_db": 44.331738561808685,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.2308047690312378,
-            "wall_s_per_audio_min": 5.5393144567497075
+            "wall_s": 0.4021759999995993,
+            "wall_s_per_audio_min": 9.652223999990383
           },
           "oracle_irm_upper_bound": {
             "arm": "oracle_irm_upper_bound",
@@ -3484,18 +3492,18 @@
             "corpus_additive_max_err": 0.0,
             "mix_recon_max_err": 3.3306690738754696e-16,
             "mix_recon_rms_db": -312.85146129152577,
-            "mean_active_si_sdr_db": 12.235476312604309,
+            "mean_active_si_sdr_db": 12.235476312604895,
             "mean_active_leakage_db": -15.785464789597649,
             "per_stem": {
               "vocals": {
                 "active": true,
-                "si_sdr_db": 17.526580284478552,
+                "si_sdr_db": 17.52658028447897,
                 "inter_stem_leakage_db": -18.154083501075775,
                 "false_leakage_dbfs": null
               },
               "drums": {
                 "active": true,
-                "si_sdr_db": 10.516505402658186,
+                "si_sdr_db": 10.516505402660085,
                 "inter_stem_leakage_db": -12.159063397848675,
                 "false_leakage_dbfs": null
               },
@@ -3507,14 +3515,14 @@
               },
               "other": {
                 "active": true,
-                "si_sdr_db": 9.786472757149717,
+                "si_sdr_db": 9.786472757149744,
                 "inter_stem_leakage_db": -15.652934751274907,
                 "false_leakage_dbfs": null
               }
             },
             "input_mutated": false,
-            "wall_s": 0.11902978300349787,
-            "wall_s_per_audio_min": 2.856714792083949
+            "wall_s": 0.5431259680008225,
+            "wall_s_per_audio_min": 13.03502323201974
           }
         }
       }
