@@ -154,7 +154,7 @@ def test_no_shell_expansion(tmp_path):
 def test_model_canon():
     """Ban retired model IDs throughout tracked code/config, including hidden dotfiles."""
     root = Path(__file__).resolve().parents[1]
-    banned = re.compile(r"(?:gpt-6[.]2-astra|gemini-4-arg[o]n|claude-sonne[t]-)", re.I)
+    banned = re.compile(r"(?:gpt-6[.]2-astra|gemini-4-arg[o]n|claude-sonne[t])", re.I)
     found = []
     for folder, dirs, files in os.walk(root):
         dirs[:] = sorted(set(dirs) - {".git", ".venv", "node_modules", "__pycache__",
@@ -168,3 +168,43 @@ def test_model_canon():
                 found.append(path.relative_to(root))
     assert not found
     assert MODEL == "gpt-6.3-astra"
+
+
+def test_commit_marker_before_rename_recovered_and_input_identity_pinned(tmp_path, monkeypatch):
+    calls = []
+    def work(folder):
+        calls.append("done")
+        (folder / "artifact").write_text("verified")
+        return {"value": 7}
+    with State(tmp_path) as state, state.run({"name": "album"}) as job:
+        args = (job, STAGES[2], "001", {"input": "pinned"}, work)
+        state.pin(job, "tracks", ["abc", "def"])
+        with monkeypatch.context() as m:
+            def reboot(path, target):
+                raise InterruptedError
+            m.setattr(Path, "rename", reboot)
+            with pytest.raises(InterruptedError):
+                state.step(*args)
+    with State(tmp_path) as state, state.run({"name": "album"}) as job:
+        state.pin(job, "tracks", ["abc", "def"])
+        with pytest.raises(ValueError, match="tracks changed"):
+            state.pin(job, "tracks", ["def", "abc"])
+        item = state.step(*args)
+        assert (item.path / "artifact").read_text() == "verified" and item.data == {"value": 7}
+        assert calls == ["done"]
+        assert not list(tmp_path.rglob("*.part"))
+
+
+def test_torn_marker_regenerates_only_the_damaged_step(tmp_path):
+    calls = []
+    def work(folder):
+        calls.append(1)
+        return {}
+    with State(tmp_path) as state, state.run({"name": "sample"}) as job:
+        good = (job, STAGES[0], "A", {}, work)
+        bad = (job, STAGES[0], "B", {}, work)
+        state.step(*good)
+        (state.step(*bad).path.parent / "commit.json").write_bytes(b"\xff{")
+        state.step(*good)
+        state.step(*bad)
+        assert len(calls) == 3

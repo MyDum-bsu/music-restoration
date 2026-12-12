@@ -27,6 +27,10 @@ def fingerprint(obj) -> str:
     return hashlib.sha256(canonical(obj).encode()).hexdigest()
 
 
+class LeaseBusy(RuntimeError):
+    """Another live process holds the exclusive lock."""
+
+
 @contextmanager
 def exclusive(path: Path) -> Iterator[None]:
     """Use a kernel lease. A dead PID never needs a stale-lock override."""
@@ -35,7 +39,7 @@ def exclusive(path: Path) -> Iterator[None]:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise RuntimeError(f"already running ({path.name})") from exc
+            raise LeaseBusy(f"already running ({path.name})") from exc
         yield
 
 
@@ -49,11 +53,15 @@ def sync_dir(path: Path):
 
 def inventory(root: Path, *, sync=False) -> dict[str, str]:
     """Digest an artifact tree, rejecting links and non-regular files."""
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("expected an ordinary artifact directory")
     files = {}
+    directories = [root]
     for path in sorted(root.rglob("*")):
         if path.is_symlink():
             raise ValueError(f"symlink in staged album: {path.name}")
         if path.is_dir():
+            directories.append(path)
             continue
         if not path.is_file():
             raise ValueError(f"invalid album artifact: {path.name}")
@@ -62,7 +70,7 @@ def inventory(root: Path, *, sync=False) -> dict[str, str]:
             with path.open("rb") as stream:
                 os.fsync(stream.fileno())
     if sync:
-        for directory in sorted({(root / p).parent for p in files}, reverse=True):
+        for directory in reversed(directories):
             sync_dir(directory)
     return files
 
@@ -98,6 +106,8 @@ class State:
             CREATE TABLE IF NOT EXISTS jobs (
               id TEXT PRIMARY KEY, config TEXT NOT NULL, status TEXT NOT NULL,
               updated INTEGER NOT NULL, result TEXT);
+            CREATE TABLE IF NOT EXISTS bindings (
+              job TEXT, name TEXT, digest TEXT NOT NULL, PRIMARY KEY(job, name));
             CREATE TABLE IF NOT EXISTS steps (
               job TEXT, stage TEXT, unit TEXT, signature TEXT, status TEXT,
               attempts INTEGER NOT NULL, receipt TEXT, error TEXT,
@@ -113,6 +123,17 @@ class State:
 
     def __exit__(self, *args):
         self.db.close()
+
+    def jobs(self):
+        """Summarize saved work without exposing settings or embedded responses."""
+        rows = self.db.execute("""SELECT j.id,j.config,j.status,
+              count(CASE WHEN s.status='done' THEN 1 END),count(s.unit)
+              FROM jobs AS j LEFT JOIN steps AS s ON j.id=s.job
+              GROUP BY j.id ORDER BY j.updated DESC""")
+        return [{"job": job, "name": json.loads(config).get("name"), "status": status,
+                 "complete": done, "checkpoints": total,
+                 "spend_or_reserved_micro": {k: self.spent(job, k) for k in ("USD", "CU")}}
+                for job, config, status, done, total in rows]
 
     def config(self, job=None) -> dict:
         row = self.db.execute(
@@ -144,6 +165,16 @@ class State:
             self.db.execute("UPDATE jobs SET status='done',result=? WHERE id=?",
                             (canonical(result), job))
 
+    def pin(self, job: str, name: str, identity):
+        """Bind a mutable external identity before spending or writing to it."""
+        digest = fingerprint(identity)
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO bindings VALUES(?,?,?)", (job, name, digest))
+            stored, = self.db.execute("SELECT digest FROM bindings WHERE job=? AND name=?",
+                                      (job, name)).fetchone()
+            if digest != stored:
+                raise ValueError(f"{name} changed since this job started")
+
     def step(self, job: str, stage: str, unit: str, inputs, work: Callable[[Path], dict],
              *, valid: Callable[[Artifact], bool] | None = None) -> Artifact:
         """Commit one pure task, or an externally idempotent operation, per dependency set."""
@@ -153,24 +184,37 @@ class State:
         parent = self.root / job / stage
         parent.mkdir(parents=True, exist_ok=True)
         target = parent / signature
-        receipt = target / "commit.json"
+        temp = parent / (signature + ".part")
         key = (job, stage, unit)
         row = self.db.execute(
-            "SELECT receipt FROM steps WHERE job=? AND stage=? AND unit=? AND signature=?",
+            "SELECT receipt,status FROM steps WHERE job=? AND stage=? AND unit=? AND signature=?",
             (*key, signature)).fetchone()
-        if receipt.is_file() and not receipt.is_symlink():
-            raw = receipt.read_text(encoding="utf-8")
+        # A committed marker can precede the directory rename or follow it.
+        # Reconcile both sides of the cut before deciding to rerun any work.
+        for staged in (target, temp):
+            if staged.is_symlink():
+                raise ValueError("symlink in checkpoint")
+            receipt = staged / "commit.json"
+            if not receipt.is_file() or receipt.is_symlink():
+                continue
             try:
+                raw = receipt.read_text(encoding="utf-8")
                 data = json.loads(raw)
-                artifact = Artifact(target / "artifacts", data["data"], data["files"])
+                artifact = Artifact(staged / "artifacts", data["data"], data["files"])
                 intact = (data["signature"] == signature and (not row or not row[0] or row[0] == raw)
                           and artifact.path.is_dir() and artifact.files == inventory(artifact.path))
             except (ValueError, TypeError, KeyError):
                 intact = False
             if intact and (valid is None or valid(artifact)):
-                self._complete(key, signature, raw)
+                if staged == temp:
+                    if target.exists():
+                        shutil.rmtree(target)
+                    temp.rename(target)
+                    sync_dir(parent)
+                    artifact = Artifact(target / "artifacts", artifact.data, artifact.files)
+                if not row or row[1] != "done" or row[0] != raw:
+                    self._complete(key, signature, raw)
                 return artifact
-        temp = parent / (signature + ".part")
         for path in (target, temp):
             if path.exists():
                 shutil.rmtree(path)
