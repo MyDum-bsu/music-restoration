@@ -29,6 +29,29 @@ def _document(name):
     return json.loads((DOCS / name).read_text(encoding="utf-8"))
 
 
+def test_transcode_ablation_matches_the_pinned_originals_and_keeps_its_misses_visible():
+    with (DOCS / "v4-transcodes.csv").open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    keys = {(r["recording"], r["original_hz"], r["bitrate_kbps"]) for r in rows}
+    assert len(keys) == len(rows) == 140
+    originals = {c["id"].removesuffix("_clean"): c["clean"]["sha256"]
+                 for c in _document("declipping-corpus.json")["cases"] if c["split"] == "clean_control"}
+    controls = [r for r in rows if r["bitrate_kbps"] == "0"]
+    assert len(controls) == 90 and all(r["suspect"] == "False" for r in controls)
+    assert {r["recording"]: r["file_sha256"] for r in controls if r["split"] != "synthetic"} == originals
+    for split, total, cutoff, combined in (("calibration", 9, 5, 9), ("holdout", 21, 12, 21),
+                                           ("synthetic", 20, 10, 17)):
+        transcodes = [r for r in rows if r["split"] == split and r["bitrate_kbps"] != "0"]
+        assert len(transcodes) == total
+        assert sum(r["cutoff_only"] == "True" for r in transcodes) == cutoff
+        assert sum(r["suspect"] == "True" for r in transcodes) == combined
+        for r in transcodes:
+            assert r["rate"] == "96000" and len(r["file_sha256"]) == 64
+            if r["cutoff_only"] != r["suspect"]:
+                assert r["reason"] == "resampling_image" and r["prior_rate_hz"] == r["original_hz"]
+                assert float(r["coherent_width_hz"]) >= 400
+
+
 @pytest.mark.parametrize("edition", EDITIONS)
 def test_solver_and_tagged_results_reconcile_with_the_same_reference_set(edition):
     solver = _table("v4-cases.csv")

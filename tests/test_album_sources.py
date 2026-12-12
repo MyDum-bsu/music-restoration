@@ -10,6 +10,7 @@ from mutagen.flac import FLAC, Picture
 import numpy as np
 from PIL import Image
 import pytest
+from scipy import signal
 from scipy.io import wavfile
 
 from rnext.album import sources as src, metadata as meta
@@ -55,6 +56,46 @@ def test_mp3_to_96k_flac_rejected_real_codec(tmp_path):
     assert not src.cutoff_evidence(x*0, 44100)["suspect"]
     a = np.sin(np.arange(44100) * 2*np.pi*14000/44100.)
     assert not src.cutoff_evidence(np.column_stack([a, -a]), 44100)["suspect"]
+
+
+@pytest.mark.parametrize("clock", [44100, 48000])
+def test_coherent_interpolation_image_quarantined_without_a_steep_cutoff(tmp_path, clock):
+    """The same high band energy from an independent signal must pass."""
+    sr = 96000
+    rng = np.random.default_rng(456)
+    taps = signal.firwin(361, clock/2 - 1000, fs=sr)
+
+    def band():
+        return signal.lfilter(taps, [1.], rng.normal(scale=.07, size=(sr*2, 1)), axis=0)
+
+    x = band()
+    noise = rng.normal(scale=.00006, size=x.shape)
+    level = .015 if clock*2 == sr else .03
+    carrier = level * np.cos(2*np.pi*clock*np.arange(len(x))/sr)[:, None]
+    for sibling, expected in ((x, True), (band(), False)):
+        flac = tmp_path / f"{expected}.flac"
+        write_flac24(flac, x + noise + sibling*carrier, sr)
+        row = src.rank_edition(src.describe_source(tmp_path, [flac]))
+        spectrum = row["tracks"][0]["spectrum"]
+        assert spectrum["drop_db"] < 40
+        assert spectrum["suspect"] is expected and row["eligible"] is not expected
+        if expected:
+            assert row["reasons"] == ["suspected_upsampling"]
+            assert spectrum["reason"] == "resampling_image"
+            assert spectrum["prior_rate_hz"] == clock and spectrum["coherent_width_hz"] >= 400
+
+
+def test_natural_high_rate_controls_do_not_imply_resampling():
+    sr = 96000
+    rng = np.random.default_rng(3582)
+    x = rng.normal(scale=.08, size=(2*sr, 2))
+    t = np.arange(len(x))[:, None] / sr
+    single = x * np.exp(-150 * np.abs(t-1))
+    dark = signal.sosfilt(signal.butter(8, 9000, fs=sr, output="sos"), x, axis=0)
+    for audio in (x, x[:sr//2], dark, single, x*1.e-4, np.sin(2*np.pi*633*t)*.5,
+                  np.tile(x[:sr//10], (20, 1))):
+        pcm = (np.rint(audio*8388608) / 8388608).astype("f")
+        assert not src.cutoff_evidence(pcm, sr)["suspect"]
 
 
 def test_dynamics_outweigh_remaster_label_and_rip_errors(tmp_path):

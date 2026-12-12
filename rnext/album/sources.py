@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from bs4 import BeautifulSoup
 import numpy as np
-from scipy import signal
+from scipy import fft, signal
 
 from rnext import features as F, planner, workspace
 from rnext.album.pcm import decode
@@ -218,6 +218,56 @@ def _probe(path):
             "dur": float(doc["format"]["duration"])}
 
 
+def _resampling_image(x, sr):
+    """Look for a faint, phase-locked mirror about an earlier Nyquist frequency.
+
+    An image left by interpolation from rate R has energy at R - f that
+    follows the conjugate of the audio at f. A quiet treble roll-off alone
+    has no such relationship. Two deliberately shifted controls reject
+    broadband correlations from isolated attacks and periodic signals.
+    """
+    if sr < 88200 or sr % 25 or len(x) < sr:
+        return None
+    # 80 ms windows give 12.5 Hz bins. The 40 ms hop spans an integer
+    # number of samples on both suspected input clocks.
+    hop = sr // 25
+    samples = x[:min(sr*6, 1_250_000)]
+    if len(samples) < 25*hop:
+        return None
+    frames = np.lib.stride_tricks.sliding_window_view(samples, 2*hop, axis=0)[::hop]
+    # Keep low-level mirrors above the FFT's rounding floor.
+    window = signal.windows.blackmanharris(2*hop, sym=False)
+    spectrum = fft.rfft(frames * window)
+    for rate in (44100, 48000):
+        clock = 2*(rate // 25)
+        # Leave 1 kHz at DC and at the high-rate Nyquist frequency, and
+        # 1.2 kHz for the original clock's transition band.
+        bins = np.arange(max(80, clock - hop + 80), clock//2 - 96)
+        direct = spectrum[:, :, bins]
+        per_frame = np.sum(abs(direct)**2, axis=1)
+        energy = per_frame.sum(axis=0)
+        # Effective number of active windows. A single broadband transient
+        # can give a large coherence score even at unrelated frequencies.
+        active = energy**2 / np.maximum(np.sum(per_frame**2, axis=0), 1e-40)
+
+        def coherence(shift):
+            mirror = spectrum[:, :, clock - bins + shift]
+            power = np.sum(abs(mirror)**2, axis=(0, 1))
+            # No complex conjugation here because the image is reversed.
+            cross = abs(np.sum(direct * mirror, axis=(0, 1)))**2
+            return cross / np.maximum(energy * power, 1e-40), power / np.maximum(energy, 1e-20)
+
+        score, ratio = coherence(0)
+        support = (score > .5) & (ratio < 1e-3) & (ratio > 1e-14) & (active >= 4)
+        if support.sum() < 32:
+            continue
+        controls = np.maximum(coherence(-8)[0], coherence(8)[0])  # ±100 Hz
+        width = float(np.count_nonzero(support & (controls < .25)) * 12.5)
+        if width >= 400:
+            return {"reason": "resampling_image", "prior_rate_hz": rate, "coherent_width_hz": width}
+    return None
+
+
 def cutoff_evidence(x, sr):
     """Flag sustained steep low-pass walls, not just a naturally dark recording.
 
@@ -245,6 +295,10 @@ def cutoff_evidence(x, sr):
                 and float(np.percentile(levels[bins > edge + 700], 95)) < shoulder - 30):
             best = {"suspect": drop > 40 and (edge <= 19250 or sr > 48000),
                     "drop_db": round(drop, 2), "edge_hz": edge}
+    if not best["suspect"]:
+        image = _resampling_image(x, sr)
+        if image:
+            return {**best, "suspect": True, **image}
     return best
 
 
@@ -335,7 +389,8 @@ def _measure_edition(description):
         if not np.isfinite(dynamics["dr"]):
             dynamics["dr"] = None
         if spectrum["suspect"]:
-            reasons.append("suspected_lossy_cutoff")
+            reasons.append("suspected_upsampling" if spectrum.get("reason") == "resampling_image"
+                           else "suspected_lossy_cutoff")
         tracks.append({**info, "name": path.name, "spectrum": spectrum,
                        "clip_density": float(mask.mean()), **dynamics})
     if not tracks:
