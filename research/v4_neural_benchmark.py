@@ -5,7 +5,10 @@ credentials, worker or external data are required. Each row is one JSON object.
 """
 from __future__ import annotations
 
+import argparse
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -28,20 +31,45 @@ def signals():
             yield f"{seed}_{threshold}", clean, clipped
 
 
-def run(torch):
+def compare_solver(x, y, info, clean):
+    """Replay the learned-vs-DSP selector with a CPU-generated PCM24 worker file."""
+    from rnext.album.quality import _select_learned
+    from rnext.cloud.colab_worker import write_flac24
+    from rnext.dsp.contour import true_peak_dbfs
+    from rnext.dsp.mastering import propose
+
+    dsp, mask, _ = propose(x, RATE, bits=24)
+    gain_db = min(0., -1.06 - true_peak_dbfs(y, RATE))
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "control.flac"
+        write_flac24(path, y * 10**(gain_db/20), RATE)
+        chosen, decision = _select_learned(x, mask, RATE, path, {"neural_declip": info}, gain_db)
+    # Neither selection nor training sees the clean target. Only score after selection.
+    selected = dsp if chosen is None else chosen
+    return {**decision, "dsp_sdr_db": reconstruction_metrics(clean, dsp)["scale_aligned_sdr_db"],
+            "selected_sdr_db": reconstruction_metrics(clean, selected)["scale_aligned_sdr_db"]}
+
+
+def run(torch, *, compare=False):
     """Train on each input independently, using the reference only for final scoring."""
     torch.set_num_threads(1)
     for label, clean, x in signals():
         y, info = self_supervised(x, RATE, torch, "cpu")
         if label == "clean" and not np.array_equal(x, y):
             raise ValueError("changed clean control")
-        yield {"name": label, "torch": torch.__version__,
+        row = {"name": label, "torch": torch.__version__,
                "before": reconstruction_metrics(clean, x)["scale_aligned_sdr_db"],
                "after": reconstruction_metrics(clean, y)["scale_aligned_sdr_db"],
                "identical": np.array_equal(x, y), "validation": info}
+        if compare and label != "clean":
+            row["selector"] = compare_solver(x, y, info, clean)
+        yield row
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compare-solver", action="store_true", help="also test the album selection gate")
+    args = parser.parse_args()
     import torch
-    for row in run(torch):
+    for row in run(torch, compare=args.compare_solver):
         print(json.dumps(row, allow_nan=False), flush=True)
