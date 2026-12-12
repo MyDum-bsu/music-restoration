@@ -1,11 +1,14 @@
 """Reconcile the small published score tables offline without distributing music."""
 import csv
 import json
+import math
 from pathlib import Path
 from statistics import median
 
+import numpy as np
 import pytest
 
+from research.v4_fidelity import ARMS, METRICS, compare
 from rnext.album.critic import MAX_USD_MICRO, MODEL
 from rnext.album.gpu import MAX_CU_MICRO
 from rnext.album.peaks import POLICY
@@ -85,6 +88,34 @@ def test_stereo_evidence_is_separate_and_contains_real_negative_controls():
             assert track["repaired"] and track["delta_sdr_db"] > 0.
         else:
             assert not track["repaired"] and track["pcm_identical"]
+
+
+def test_fidelity_scores_allow_one_gain_but_detect_time_varying_error():
+    rate = 44100
+    t = np.arange(rate) / rate
+    x = np.sin(2*np.pi*440*t)[:, None]
+    assert max(compare(x, .25*x, rate).values()) < 1e-8
+    modulated = (1 + .12*np.sin(2*np.pi*3*t))[:, None] * x
+    assert min(compare(x, modulated, rate).values()) > .5
+    with pytest.raises(ValueError, match="aligned"):
+        compare(x, modulated[1:], rate)
+
+
+def test_fidelity_table_covers_every_damaged_case_and_all_five_arms():
+    with (DOCS / "v4-fidelity.csv").open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    keys = [(r["recording"], r["arm"]) for r in rows]
+    assert len(set(keys)) == len(rows) == 150
+    corpus = {r["recording"]: r["split"] for r in _table("v4-album-cases.csv").values()
+              if r["delta_sdr_db"]}
+    assert set(keys) == {(k, arm) for k in corpus for arm in ARMS}
+    for row in rows:
+        assert row["split"] == corpus[row["recording"]]
+        assert all(0 < float(row[k]) < math.inf for k in METRICS)
+    for metric in METRICS:
+        by_arm = {a: {r["recording"]: float(r[metric]) for r in rows if r["arm"] == a} for a in ARMS}
+        assert all(by_arm["delivery"][k] < by_arm["input"][k] for k in corpus)
+        assert median(by_arm["delivery"].values()) < median(by_arm["baseline"].values())
 
 
 def test_peak_stress_tests_reveal_real_meter_disagreement():
