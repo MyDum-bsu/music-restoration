@@ -40,16 +40,25 @@ def self_supervised(x, sr, torch, device, *, steps=120, bits=24):
     for i, dilation in enumerate((1, 2, 4, 8, 16, 32)):
         layers.extend([nn.Conv1d(2 if i == 0 else 24, 24, 5, padding=2*dilation, dilation=dilation),
                        nn.SiLU()])
-    net = nn.Sequential(*layers, nn.Conv1d(24, 1, 1), nn.Softplus()).to(device)
-    optimizer = torch.optim.AdamW(net.parameters(), lr=.003)
+    # Begin with a small positive correction. A unit-scale softplus output
+    # can push the whole stack into saturation on the first few sparse crops.
+    head = nn.Conv1d(24, 1, 1)
+    nn.init.constant_(head.bias, -1.65)
+    net = nn.Sequential(*layers, head, nn.Softplus()).to(device)
+    optimizer = torch.optim.AdamW(net.parameters(), lr=.002)
     train_end = 4 * len(x) // 5
     train = torch.as_tensor(x[:train_end].T.copy(), device=device, dtype=torch.float32) / level
     known = torch.as_tensor(~mask[:train_end].T.copy(), device=device)
     offsets = torch.arange(1024, device=device)
-    for _ in range(steps):
-        channel = torch.randint(train.shape[0], (16, 1), device=device)
-        idx = torch.randint(train_end - len(offsets), (16, 1), device=device) + offsets
-        limit = .44 + .43 * torch.rand((16, 1), device=device)
+    # Draw the same training crops on CPU and CUDA. Generate the small
+    # schedule once so the optimizer loop never synchronizes to sample it.
+    rng = torch.Generator(device="cpu").manual_seed(4309)
+    shape = (steps, 16, 1)
+    channels = torch.randint(train.shape[0], shape, generator=rng).to(device)
+    starts = torch.randint(train_end - len(offsets) + 1, shape, generator=rng).to(device)
+    limits = (.44 + .43 * torch.rand(shape, generator=rng)).to(device)
+    for channel, start, limit in zip(channels, starts, limits):
+        idx = start + offsets
         truth = train[channel, idx] / limit
         clipped = truth.clamp(-1, 1)
         lost = truth.abs() > 1
@@ -58,6 +67,7 @@ def self_supervised(x, sr, torch, device, *, steps=120, bits=24):
         loss = ((estimate - (truth.abs() - 1)).square() * valid).sum() / valid.sum().clamp(min=1)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
+        nn.utils.clip_grad_norm_(net.parameters(), 1.)
         optimizer.step()
     info.update(steps=steps, level=level, validation_samples=int(scoring.sum()))
 
