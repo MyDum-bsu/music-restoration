@@ -5,6 +5,11 @@ description: Work with a phone music library over MTP (or any local library) —
 
 # Phone Music Library
 
+For an authorized album addition with phone delivery, use the `add-album`
+skill and `mr add-album "Artist - Album" --phone SERIAL`. Check the device
+receipt for verified SHA-256 hashes and per-track scan acknowledgements.
+Use `mr resume JOB` if a transfer stops. Keep the existing job and its files.
+
 Bulk operations on a phone music library over MTP (Samsung/Android via gvfs;
 the music root is auto-detected, or set `MR_PHONE_DIR` in
 `~/.config/music-restoration/config.env`). All scripts are deterministic; every
@@ -31,31 +36,21 @@ With `--root /path` the same scripts audit and enrich any local library.
    mirrors only the SUBTREE: `"Mountain" in str(path)` style checks silently
    mis-tag. Carry the album name as explicit data, never re-derive it from
    staged paths.
-7. Phone player apps cache tags in their own DB — after overwriting files the
-   player must rescan its library, else stale lyrics/covers show. Cure when a
-   rescan is not enough: delete + re-add the file (a fresh file event forces
-   re-index), or move the album to a NEW folder path. Never re-tag again.
+7. Phone player apps cache tags. After writing files, ask the player to
+   rescan its library. If stale artwork persists, verify the embedded tags and
+   the indexed entry before considering any replacement.
 8. MIXED discnumber presence across an album's files splits it into
    "Disk 0"/"Disk 1" in players — always set discnumber=1+disctotal on every file.
-9. **`adb push` does not trigger Android's media scanner** — the file lands on
-   the card invisible to players until a full rescan. After every adb write
-   call `rnext.phone.adb.rescan(<remote path>)` (already invoked inside
-   `adb.push`; standalone CLI: `python3 -m rnext.phone.adb rescan <path>`).
-   It calls MediaStore `scan_file` (Android 10+), falling back to the
-   MEDIA_SCANNER_SCAN_FILE broadcast. **The file must have real tags before
-   push**: a tagless file indexes as `<filename>` / `<unknown>` artist, and
-   the stale row survives rescans — fix by writing tags, `content delete`
-   the MediaStore row, `rm` + re-`push`. Verify after scan with
-   `content query --uri content://media/external/audio/media --projection
-   artist --where "_data LIKE '%<name>%'"`.
-10. **Delivery channel is WiFi-adb, not USB** (`rnext/phone/adb.py`,
-   `transfer.py`: `adb push` + device-side `md5sum` verify — no fuse
-   write-cache lies). adb binary: `~/opt/platform-tools/adb`. The wireless
-   debug port ROTATES every session — a saved endpoint
-   (`~/.config/music-restoration/phone_adb.json`) goes stale. ALWAYS run
-   `adb devices` first: a live `host:port device` line is the endpoint —
-   save it and use it; only `adb connect` when nothing is online. Never
-   declare "phone not connected" before `adb devices` has been checked.
+9. Tag before sending. After a manual ADB push, run
+   `python3 -m rnext.phone.adb rescan <path>` on the remote file path.
+   The helper requests MediaStore `scan_file` and falls back to the
+   scanner broadcast. Confirm the expected artist and title in the player.
+   The v4 command handles rescan and verifies acknowledgements automatically.
+10. Check `adb devices` for an authorized USB or wireless endpoint. The
+    wireless port can change between sessions. The saved endpoint in
+    `rnext.phone.adb.STATE_FILE` can be stale. Use the active serial. Consult
+    `rnext/phone/adb.py` for device discovery and `rnext/album/delivery.py`
+    for verified v4 publication.
 
 ## Workflow 1 — Audit
 

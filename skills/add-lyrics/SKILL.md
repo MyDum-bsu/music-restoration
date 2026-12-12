@@ -5,7 +5,9 @@ description: Fetch song lyrics from genius.com and embed them into the audio fil
 
 # Add Lyrics
 
-Fetch lyrics from genius.com and embed them into the audio files' tags. No separate lyrics files are created.
+For a full album addition with synced lyrics, use the `add-album` skill.
+Its pipeline checks local LRC, then LRCLIB, and reports plain lyrics separately.
+Use this standalone helper to embed plain lyrics in existing files.
 
 Tags written (for maximum phone-player compatibility):
 - FLAC / Ogg / Opus: `LYRICS` + `UNSYNCEDLYRICS` (vorbis comments)
@@ -19,28 +21,28 @@ Tags written (for maximum phone-player compatibility):
 
 ## Script
 
-`skills/add-lyrics/scripts/genius_lyrics.py` (next to this file). Subcommands:
+Run the skill-local helper from the checkout or the installed skill.
 
 ```bash
-S=<path-to-repo>/skills/add-lyrics/scripts/genius_lyrics.py
-# if the skill is installed via install.sh:
-# S=~/.agents/skills/add-lyrics/scripts/genius_lyrics.py
+helper_dir="$HOME/.agents/skills/add-lyrics/scripts"
+if [ -d skills/add-lyrics/scripts ]; then helper_dir=skills/add-lyrics/scripts; fi
+S="$helper_dir/genius_lyrics.py"
 
 # 1. Dry run: resolve matches for everything, write nothing
-python3 $S tag --dir "/path/to/album" --dry-run
-python3 $S tag "01 - Song.flac" --dry-run
+python3 "$S" tag --dir "/path/to/album" --dry-run
+python3 "$S" tag "01 - Song.flac" --dry-run
 
 # 2. Embed (skips files that already have lyrics)
-python3 $S tag --dir "/path/to/album"
-python3 $S tag --force "01 - Song.flac"     # --force overwrites existing lyrics
+python3 "$S" tag --dir "/path/to/album"
+python3 "$S" tag --force "01 - Song.flac"     # --force overwrites existing lyrics
 
 # 3. Resolve a single ambiguous file with a pinned page
-python3 $S search "artist title"            # list candidates
-python3 $S tag --url "https://genius.com/Artist-song-lyrics" "01 - Song.flac"
+python3 "$S" search "artist title"            # list candidates
+python3 "$S" tag --url "https://genius.com/Artist-song-lyrics" "01 - Song.flac"
 
 # 4. Just print lyrics
-python3 $S fetch "Artist" "Song title"
-python3 $S fetch --url "https://genius.com/Artist-song-lyrics"
+python3 "$S" fetch "Artist" "Song title"
+python3 "$S" fetch --url "https://genius.com/Artist-song-lyrics"
 ```
 
 Per-file status lines (`STATUS<TAB>file<TAB>detail`):
