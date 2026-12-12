@@ -33,6 +33,7 @@ def test_block_replay_is_bit_exact_and_invalidates_only_damaged_work(tmp_path, m
 
     monkeypatch.setattr(mastering.ReconstructionBlock, "solve", count)
     with State(tmp_path) as state, state.run({"test": "blocks"}) as job:
+        assert state.jobs()[0]["status"] == "running"
         opts["execute"] = checkpoint_solver(state, job, "001")
         for _ in range(2):
             actual, details = mastering.multiscale_declip(damaged, sr, mask, **opts)
@@ -75,6 +76,9 @@ raise SystemExit(main(sys.argv[1:]))
                              "--work-dir", str(state), "--out", str(dest)],
                             cwd=ROOT, text=True, capture_output=True)
     assert result.returncode == 88 and not dest.exists(), result.stdout + result.stderr
+    stopped, = json.loads(subprocess.check_output(
+        [str(ROOT / "mr"), "status", "--work-dir", str(state), "--json"], cwd=ROOT))["jobs"]
+    assert stopped["status"] == "interrupted" and stopped["exposure_micro"] == {"USD": 0, "CU": 0}
     resume = [str(ROOT / "mr"), "resume", "--work-dir", str(state), "--json"]
     first = json.loads(subprocess.check_output(resume, cwd=ROOT))
     assert first["processed"] == 1 and first == json.loads(subprocess.check_output(resume, cwd=ROOT))

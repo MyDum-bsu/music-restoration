@@ -58,6 +58,8 @@ def _request(args):
     from rnext.album.pipeline import Request
 
     name = args.album.strip()
+    if not name:
+        raise ValueError("provide a nonempty album name or directory")
     if not args.source and not args.library and Path(name).expanduser().is_dir():
         args.source = [Path(name)]
         name = args.source[0].expanduser().absolute().name

@@ -124,14 +124,27 @@ class State:
     def __exit__(self, *args):
         self.db.close()
 
+    def _status(self, job, recorded):
+        """A process killed without cleanup leaves a row but releases the kernel lock."""
+        if recorded != "running":
+            return recorded
+        try:
+            with exclusive(self.root / f"{job}.lock"):
+                # The original writer might have finished since the first read.
+                current, = self.db.execute("SELECT status FROM jobs WHERE id=?", (job,)).fetchone()
+                return "interrupted" if current == "running" else current
+        except LeaseBusy:
+            return "running"
+
     def jobs(self):
         """Summarize saved work without exposing settings or embedded responses."""
         rows = self.db.execute("""SELECT j.id,j.config,j.status,
               count(CASE WHEN s.status='done' THEN 1 END),count(s.unit)
               FROM jobs AS j LEFT JOIN steps AS s ON j.id=s.job
               GROUP BY j.id ORDER BY j.updated DESC""")
-        return [{"job": job, "name": json.loads(config).get("name"), "status": status,
+        return [{"job": job, "name": json.loads(config).get("name"), "status": self._status(job, status),
                  "complete": done, "checkpoints": total,
+                 "exposure_micro": {k: self.exposure(job, k) for k in ("USD", "CU")},
                  "spend_or_reserved_micro": {k: self.spent(job, k) for k in ("USD", "CU")}}
                 for job, config, status, done, total in rows]
 

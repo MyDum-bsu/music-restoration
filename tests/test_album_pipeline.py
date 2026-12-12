@@ -298,6 +298,14 @@ def test_no_network_offline_and_budget_limits(tmp_path):
             process(state, Request("Absent", str(tmp_path / "out"), library=str(tmp_path / "empty"), offline=True))
 
 
+def test_blank_cli_input_cannot_select_the_current_directory(tmp_path, monkeypatch):
+    from scripts.mr_cli.__main__ import _parser, _request
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="nonempty album"):
+        _request(_parser().parse_args(["add-album", "  "]))
+
+
 def test_seam_gate_catches_nearby_spike_even_when_endpoint_identical(monkeypatch):
     x = np.zeros((1000, 2), dtype="f")
     y = x.copy()
