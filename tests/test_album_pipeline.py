@@ -162,6 +162,45 @@ def test_metallic_veto_injected_after_actual_repair(tmp_path):
     np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next((tmp_path / "out").glob("*.flac")))[0])
 
 
+def test_provider_credit_failure_preserves_the_whole_release_without_retry(tmp_path, monkeypatch):
+    """Exercise the normal online control flow with isolated catalog and HTTP doubles."""
+    from rnext.album import critic, metadata, pipeline
+
+    src, dest = tmp_path / "in", tmp_path / "out"
+    t = np.arange(2*RATE)[:, None] / RATE
+    originals = [track(.25*np.sin(2*np.pi*f*t) + .045, src / f"{i}.flac")
+                 for i, f in enumerate((344., 492.), 1)]
+    key = tmp_path / "api.env"
+    key.write_text("OPENAI_API_KEY=synthetic-key")
+    calls = []
+
+    class Refused:
+        status_code = 429
+
+        def json(self):
+            return {"error": {"type": "insufficient_quota", "code": "credit_balance_exhausted"}}
+
+    def post(url, **kwargs):
+        assert url == critic.RESPONSES and kwargs["json"]["model"] == critic.MODEL
+        calls.append(url)
+        return Refused()
+
+    monkeypatch.setattr(pipeline, "NativeCritic",
+                        lambda *args: critic.NativeCritic(*args, key_path=key, post=post))
+    request = Request("Tides - Aphelion", str(dest), sources=(str(src),), drive=False)
+    with State(tmp_path / "state") as state:
+        result = process(state, request, catalog=metadata.Catalog(offline=True))
+        assert result["critic_status"] == {"http_429": 1, "provider_unavailable": 1}
+        assert result["vetoes"] == ["001", "002"] and result["processed"] == 0
+        assert result["exposure_micro"] == {"USD": critic.RESERVE_USD_MICRO, "CU": 0}
+        assert result["exposure_micro"] == result["spend_or_reserved_micro"]
+        key.unlink()
+        assert process(state, request, catalog=metadata.Catalog(offline=True)) == result
+        assert calls == [critic.RESPONSES]
+    for original, delivered in zip(originals, sorted(dest.glob("*.flac")), strict=True):
+        np.testing.assert_array_equal(quality.decode(original)[0], quality.decode(delivered)[0])
+
+
 def test_required_sidecars_can_be_added_without_repeating_qa(tmp_path, monkeypatch):
     x = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
     first = track(x, tmp_path / "in" / "01 - Intro.flac")
