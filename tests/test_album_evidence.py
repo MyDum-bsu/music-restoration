@@ -12,6 +12,7 @@ from research.v4_fidelity import ARMS, METRICS, compare
 from rnext.album.critic import MAX_USD_MICRO, MODEL
 from rnext.album.gpu import MAX_CU_MICRO
 from rnext.album.peaks import POLICY
+from rnext.album.store import STAGES
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/validation"
 EDITIONS = ("", "v4-extended/")
@@ -29,22 +30,35 @@ def _document(name):
     return json.loads((DOCS / name).read_text(encoding="utf-8"))
 
 
+def test_recovery_receipt_covers_every_step_twice_plus_the_public_rename():
+    result = _document("v4-recovery.json")
+    assert result["listening"] == "offline_mock" and not any(result["exposure_micro"].values())
+    assert result["sqlite_integrity"] == "ok" and result["solver_blocks"] > 0
+    assert result["source_unchanged"] and result["publication_unchanged"] and result["replay_identical"]
+    assert result["attempts"] == result["checkpoints"] + 2*result["solver_blocks"] + 1
+    coverage = result["kills_by_stage"]
+    assert set(coverage) == set(STAGES)
+    assert sum(coverage.values()) == result["kills"] == 2*result["checkpoints"] + 1
+    assert all(coverage[s] >= 2 and coverage[s] % 2 == (s == STAGES[-1]) for s in STAGES)
+
+
 def test_transcode_ablation_matches_the_pinned_originals_and_keeps_its_misses_visible():
     with (DOCS / "v4-transcodes.csv").open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     keys = {(r["recording"], r["original_hz"], r["bitrate_kbps"]) for r in rows}
-    assert len(keys) == len(rows) == 140
+    assert len(keys) == len(rows) == 196
     originals = {c["id"].removesuffix("_clean"): c["clean"]["sha256"]
                  for c in _document("declipping-corpus.json")["cases"] if c["split"] == "clean_control"}
     controls = [r for r in rows if r["bitrate_kbps"] == "0"]
-    assert len(controls) == 90 and all(r["suspect"] == "False" for r in controls)
-    assert {r["recording"]: r["file_sha256"] for r in controls if r["split"] != "synthetic"} == originals
-    for split, total, cutoff, combined in (("calibration", 9, 5, 9), ("holdout", 21, 12, 21),
-                                           ("synthetic", 20, 10, 17)):
+    assert len(controls) == 122 and all(r["suspect"] == "False" for r in controls)
+    assert {r["recording"]: r["file_sha256"] for r in controls if r["file_sha256"]} == originals
+    for split, total, cutoff, previous in (("calibration", 9, 5, 9), ("holdout", 21, 12, 21),
+                                          ("synthetic", 20, 10, 17), ("low_band", 24, 4, 4)):
         transcodes = [r for r in rows if r["split"] == split and r["bitrate_kbps"] != "0"]
         assert len(transcodes) == total
         assert sum(r["cutoff_only"] == "True" for r in transcodes) == cutoff
-        assert sum(r["suspect"] == "True" for r in transcodes) == combined
+        assert sum(r["margin_1khz"] == "True" for r in transcodes) == previous
+        assert all(r["suspect"] == "True" for r in transcodes)
         for r in transcodes:
             assert r["rate"] == "96000" and len(r["file_sha256"]) == 64
             if r["cutoff_only"] != r["suspect"]:

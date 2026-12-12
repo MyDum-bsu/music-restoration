@@ -218,7 +218,7 @@ def _probe(path):
             "dur": float(doc["format"]["duration"])}
 
 
-def _resampling_image(x, sr):
+def _resampling_image(x, sr, *, edge_bins=16):
     """Look for a faint, phase-locked mirror about an earlier Nyquist frequency.
 
     An image left by interpolation from rate R has energy at R - f that
@@ -240,9 +240,10 @@ def _resampling_image(x, sr):
     spectrum = fft.rfft(frames * window)
     for rate in (44100, 48000):
         clock = 2*(rate // 25)
-        # Leave 1 kHz at DC and at the high-rate Nyquist frequency, and
-        # 1.2 kHz for the original clock's transition band.
-        bins = np.arange(max(80, clock - hop + 80), clock//2 - 96)
+        # A 200 Hz guard at DC and the high-rate Nyquist frequency fits
+        # both 100 Hz offsets and the window's 50 Hz main-lobe half-width.
+        # Retain low harmonics, leaving 1.2 kHz for the transition band.
+        bins = np.arange(max(edge_bins, clock - hop + edge_bins), clock//2 - 96)
         direct = spectrum[:, :, bins]
         per_frame = np.sum(abs(direct)**2, axis=1)
         energy = per_frame.sum(axis=0)

@@ -98,6 +98,22 @@ def test_natural_high_rate_controls_do_not_imply_resampling():
         assert not src.cutoff_evidence(pcm, sr)["suspect"]
 
 
+def test_only_low_partials_carry_a_resampling_image():
+    sr = 96000
+    rng = np.random.default_rng(4821)
+    x = rng.normal(scale=.06, size=(2*sr, 1))
+    carrier = .015 * (-1.)**np.arange(len(x))[:, None]
+    audio = signal.sosfilt(signal.butter(5, 9000, fs=sr, output="sos"), x, axis=0)
+    # A zero-phase low-pass isolates the mirrored band without delay across windows.
+    filt = signal.butter(12, 790, fs=sr, output="sos")
+    floor = rng.normal(scale=.00003, size=x.shape)
+    for signal_source, expected in ((x, True), (rng.normal(scale=.06, size=x.shape), False)):
+        low = signal.sosfiltfilt(filt, signal_source, axis=0)
+        y = (audio + carrier*low + floor).astype("f")
+        assert src._resampling_image(y, sr, edge_bins=80) is None
+        assert src.cutoff_evidence(y, sr)["suspect"] is expected
+
+
 def test_dynamics_outweigh_remaster_label_and_rip_errors(tmp_path):
     clean = tmp_path / "first pressing"
     loud = tmp_path / "remaster"
