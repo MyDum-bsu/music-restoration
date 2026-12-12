@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 from rnext import features as F
 from rnext.dsp.repair import select_restoration
+from rnext.dsp.mastering import restore
 
 
 def _digest(path):
@@ -56,7 +57,7 @@ def reconstruction_metrics(clean, candidate):
             "fixed_gain_sdr_db": _sdr(signal, float(np.sum((clean - candidate) ** 2)))}
 
 
-def evaluate_case(case, out):
+def evaluate_case(case, out, *, engine="v4"):
     clean, sr, clean_info = _read(case["clean"])
     degraded, rate, info = _read(case["degraded"])
     if sr != rate or clean.shape != degraded.shape:
@@ -67,8 +68,13 @@ def evaluate_case(case, out):
     if expected is not None and (actual is None or abs(actual - expected) > .1):
         raise ValueError(f"wrong degradation/edition: expected input SDR {expected}, got {actual}")
     started = time.monotonic()
-    restored, report = select_restoration(degraded, sr, mode=case.get("mode", "auto"),
-                                          bits=info["bps"] or 24)
+    if engine == "v4":
+        restored, report = restore(degraded, sr, bits=info["bps"] or 24)
+    elif engine == "baseline":
+        restored, report = select_restoration(degraded, sr, mode=case.get("mode", "auto"),
+                                              bits=info["bps"] or 24)
+    else:
+        raise ValueError("unknown engine")
     measured = reconstruction_metrics(clean, restored)
     references = {}
     for name, spec in case.get("references", {}).items():
@@ -92,6 +98,7 @@ def evaluate_case(case, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True)
+    parser.add_argument("--engine", choices=("baseline", "v4"), default="v4")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     manifest = json.loads(Path(args.manifest).read_text())
@@ -105,16 +112,17 @@ def main():
         parser.error("output directory must be empty")
     implementation = {str(path.relative_to(REPO)): _digest(path) for path in
                       [REPO / "rnext/dsp" / (name + ".py")
-                       for name in ("sparse", "predictive", "repair", "selection", "contour", "declip")]
+                       for name in ("sparse", "predictive", "repair", "selection", "contour", "declip",
+                                   "mastering", "clip_detector", "declip_methods")]
                       + [REPO / "rnext/features.py", Path(__file__).resolve()]}
-    (out / "protocol.json").write_text(json.dumps({"manifest": manifest,
+    (out / "protocol.json").write_text(json.dumps({"manifest": manifest, "engine": args.engine,
                                                    "implementation_sha256": implementation,
                                                    "metric": "scale-aligned waveform SDR; no time shift",
                                                    "argv": sys.argv}, indent=2))
     rows = []
     for case in cases:
         try:
-            row = evaluate_case(case, out)
+            row = evaluate_case(case, out, engine=args.engine)
         except Exception as exc:
             row = {"id": case["id"], "status": "error", "error": str(exc)}
         rows.append(row)

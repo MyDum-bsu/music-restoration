@@ -1,0 +1,231 @@
+{
+  "metric": "scalar-aligned waveform SDR gain, dB, no time shift",
+  "clean_controls_identical": 10,
+  "implementation_sha256": {
+    "rnext/dsp/sparse.py": "0f65bc90071b21557ca107161042a82cb65ac28aa36c8d477c6d636aae574d9c",
+    "rnext/dsp/predictive.py": "9fd4b9e24f87040fa0b381cf019befcc99d4446412a19d18d83a692d99837b15",
+    "rnext/dsp/repair.py": "6e62ad80bf7c1dc52a067677f5655489dd06a7f53c9eb394d3a36f12eba83067",
+    "rnext/dsp/selection.py": "0af3018d58de97e8b2d06c5b6d0435898a69b8e8d8f0906f0ed44cde1c5ab6de",
+    "rnext/dsp/contour.py": "4ecbe54ee8b9c5c2f91e8ba9f0315888ce89715fee8a9826c079b3522d07c315",
+    "rnext/dsp/declip.py": "be301f83a682d5d15017a0939ff1f8e28d00e08fe64fed8b344c3d0a0378d5d1",
+    "rnext/dsp/mastering.py": "405009dce2e8f0ff95b4dbfecb2d9944ebdaf56cb8af6b1112eadf333fb83da2",
+    "rnext/dsp/clip_detector.py": "409914703fb154c745ff617cfe0cd1c4fa04c1a8d33fb051598537c1b130aab6",
+    "rnext/dsp/declip_methods.py": "5b7b1a3b5ac890cd68eb83f06841309b2270f4528f2f7ef471013adf6503b6fd",
+    "rnext/features.py": "974fe42c6cc5b799332705260c8d88b179433bd779d1305e18268960b6473442",
+    "research/bench_declipping.py": "74af4cfcbeaa238935d8e218857821ac59776124a8ac9bf54c93ecd6d886edea"
+  },
+  "sets": {
+    "damaged": {
+      "n": 30,
+      "median_delta_sdr_db": {
+        "baseline": 11.979948446921394,
+        "v4": 19.364584909875852,
+        "aspade": 17.97725004719824,
+        "SS_PEW": 19.16930430709388
+      },
+      "mean_delta_sdr_db": {
+        "baseline": 14.143571920930857,
+        "v4": 19.834027277732115,
+        "aspade": 17.64741644622272,
+        "SS_PEW": 19.287509666846816
+      },
+      "minimum_delta_sdr_db": {
+        "baseline": 4.517622131629356,
+        "v4": 7.2538484629069195,
+        "aspade": 5.991297054097089,
+        "SS_PEW": 6.789683587137372
+      },
+      "paired": {
+        "baseline": {
+          "wins": 30,
+          "median_v4_minus_reference_db": 5.272224027216485
+        },
+        "aspade": {
+          "wins": 30,
+          "median_v4_minus_reference_db": 1.8138950991315888
+        },
+        "SS_PEW": {
+          "wins": 25,
+          "median_v4_minus_reference_db": 0.49355892781688127
+        }
+      }
+    },
+    "07": {
+      "n": 10,
+      "median_delta_sdr_db": {
+        "baseline": 7.272296819778178,
+        "v4": 14.813567243575914,
+        "aspade": 13.701186590569954,
+        "SS_PEW": 14.156586307289277
+      },
+      "mean_delta_sdr_db": {
+        "baseline": 9.036522034141921,
+        "v4": 16.074814295032454,
+        "aspade": 14.307078854901558,
+        "SS_PEW": 15.873322270953377
+      },
+      "minimum_delta_sdr_db": {
+        "baseline": 4.517622131629356,
+        "v4": 7.2538484629069195,
+        "aspade": 5.991297054097089,
+        "SS_PEW": 6.789683587137372
+      },
+      "paired": {
+        "baseline": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 6.451408529501059
+        },
+        "aspade": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 1.2472783353590824
+        },
+        "SS_PEW": {
+          "wins": 8,
+          "median_v4_minus_reference_db": 0.32982315859044853
+        }
+      }
+    },
+    "15": {
+      "n": 10,
+      "median_delta_sdr_db": {
+        "baseline": 13.749118721220029,
+        "v4": 22.75851193052405,
+        "aspade": 21.383768101169515,
+        "SS_PEW": 21.495928783542517
+      },
+      "mean_delta_sdr_db": {
+        "baseline": 15.239603188032788,
+        "v4": 20.858183081566892,
+        "aspade": 18.73939422134722,
+        "SS_PEW": 20.392044194886743
+      },
+      "minimum_delta_sdr_db": {
+        "baseline": 7.994955727084953,
+        "v4": 9.668920817728086,
+        "aspade": 7.478505328863854,
+        "SS_PEW": 9.250089140639822
+      },
+      "paired": {
+        "baseline": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 5.272224027216485
+        },
+        "aspade": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 1.861948842175476
+        },
+        "SS_PEW": {
+          "wins": 8,
+          "median_v4_minus_reference_db": 0.5172667401296813
+        }
+      }
+    },
+    "20": {
+      "n": 10,
+      "median_delta_sdr_db": {
+        "baseline": 18.010778494498492,
+        "v4": 23.569279848052673,
+        "aspade": 21.621143077739035,
+        "SS_PEW": 21.730097109726465
+      },
+      "mean_delta_sdr_db": {
+        "baseline": 18.15459054061785,
+        "v4": 22.569084456597,
+        "aspade": 19.89577626241937,
+        "SS_PEW": 21.597162534700328
+      },
+      "minimum_delta_sdr_db": {
+        "baseline": 8.347664740414313,
+        "v4": 10.303805737773441,
+        "aspade": 8.354263017922083,
+        "SS_PEW": 10.172411028891847
+      },
+      "paired": {
+        "baseline": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 3.8180841199479936
+        },
+        "aspade": {
+          "wins": 10,
+          "median_v4_minus_reference_db": 2.747006117448315
+        },
+        "SS_PEW": {
+          "wins": 9,
+          "median_v4_minus_reference_db": 0.6445853029506807
+        }
+      }
+    },
+    "original_seven": {
+      "n": 7,
+      "median_delta_sdr_db": {
+        "baseline": 12.751986408744415,
+        "v4": 22.4798186857064,
+        "aspade": 21.366830957506423,
+        "SS_PEW": 21.317651149061742
+      },
+      "mean_delta_sdr_db": {
+        "baseline": 15.111840843939543,
+        "v4": 20.166425633186954,
+        "aspade": 18.142818280058265,
+        "SS_PEW": 19.544546608438736
+      },
+      "minimum_delta_sdr_db": {
+        "baseline": 7.994955727084953,
+        "v4": 9.668920817728086,
+        "aspade": 7.478505328863854,
+        "SS_PEW": 9.250089140639822
+      },
+      "paired": {
+        "baseline": {
+          "wins": 7,
+          "median_v4_minus_reference_db": 4.318433228939732
+        },
+        "aspade": {
+          "wins": 7,
+          "median_v4_minus_reference_db": 1.670374217835274
+        },
+        "SS_PEW": {
+          "wins": 6,
+          "median_v4_minus_reference_db": 0.7057736357415507
+        }
+      }
+    }
+  },
+  "arena_mean_absolute_gaps_to_clean": {
+    "orig": {
+      "dr14": 6.3999999999999995,
+      "crest_db": 8.355666666666666,
+      "true_peak_db": 9.145305218797839,
+      "lufs": 1.5563968177269556,
+      "band_rms_db": 3.8227955555555546
+    },
+    "baseline": {
+      "dr14": 0.5333333333333333,
+      "crest_db": 0.464,
+      "true_peak_db": 0.4674933027800014,
+      "lufs": 0.10629665439237558,
+      "band_rms_db": 0.5282066666666666
+    },
+    "v4": {
+      "dr14": 0.2333333333333333,
+      "crest_db": 0.3406666666666665,
+      "true_peak_db": 0.36402184736265064,
+      "lufs": 0.05188960920310646,
+      "band_rms_db": 0.30222555555555536
+    },
+    "aspade": {
+      "dr14": 0.26666666666666666,
+      "crest_db": 0.5576666666666666,
+      "true_peak_db": 0.5737714772054092,
+      "lufs": 0.05486913850927889,
+      "band_rms_db": 0.4720477777777778
+    },
+    "SS_PEW": {
+      "dr14": 0.3333333333333333,
+      "crest_db": 0.40166666666666667,
+      "true_peak_db": 0.40759559762805475,
+      "lufs": 0.032732581542915536,
+      "band_rms_db": 0.6303977777777781
+    }
+  }
+}
