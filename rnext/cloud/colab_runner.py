@@ -140,6 +140,7 @@ class ColabJobConfig:
     extra_options: dict[str, Any] = field(default_factory=dict)
     min_cu: float | None = None
     arena_release: dict[str, Any] | None = None
+    session_root: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -308,7 +309,9 @@ def build_colab_job_plan(config: ColabJobConfig) -> ColabJobPlan:
     if config.dry_run:
         session_state_path = Path(tempfile.gettempdir()) / f"mr-colab-state-{run_nonce}" / "sessions.json"
     else:
-        state_dir = Path(tempfile.mkdtemp(prefix=f"mr-colab-state-{run_nonce}-"))
+        if config.session_root is not None and config.session_root.resolve().is_relative_to(out_dir):
+            raise ColabError("keep private Colab state outside the delivery directory")
+        state_dir = Path(tempfile.mkdtemp(prefix=f"mr-colab-state-{run_nonce}-", dir=config.session_root))
         session_state_path = state_dir / "sessions.json"
     features_path = _features_module_path()
 

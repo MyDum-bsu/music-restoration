@@ -9,7 +9,7 @@ import re
 import subprocess
 import time
 
-from rnext.album.store import BudgetExceeded, State, canonical, exclusive, fingerprint, sync_dir
+from rnext.album.store import BudgetExceeded, LeaseBusy, State, canonical, exclusive, fingerprint, sync_dir
 from rnext.cloud import colab_runner as colab
 from rnext.cloud.metrics import sha256_file
 
@@ -50,10 +50,14 @@ class _BoundedRunner:
                 raise colab.ColabError("only one T4 allocation is permitted")
             self.attempted = True
             record = dict(session=cmd[7], config=cmd[2], auth=cmd[4])
-            with self.pending.open("x") as handle:
+            if self.pending.exists():
+                raise TeardownError("previous Colab allocation still pending")
+            temp = self.pending.with_suffix(".part")
+            with temp.open("w") as handle:
                 handle.write(canonical(record))
                 handle.flush()
                 os.fsync(handle.fileno())
+            temp.replace(self.pending)
             sync_dir(self.pending.parent)
             self.started = time.monotonic()
             # Conservative initial envelope until the server reports a rate.
@@ -105,6 +109,21 @@ def recover(pending, runner=subprocess.run):
     except (OSError, subprocess.SubprocessError, colab.ColabError) as exc:
         raise TeardownError(f"cannot verify Colab shutdown, inspect {pending}") from exc
     pending.unlink()
+    sync_dir(pending.parent)
+
+
+def recover_interrupted(*, runner=subprocess.run, lock_root=None):
+    """Handle a previous interruption even if the source or delivery is now missing."""
+    root = lock_root or Path.home() / ".cache/music-restoration"
+    pending = root / "colab-pending.json"
+    if not pending.exists():
+        return
+    try:
+        with exclusive(root / "colab.lock"):
+            recover(pending, runner)
+    except LeaseBusy:
+        # A live owner is responsible for teardown. A second job can use CPU.
+        return
 
 
 def run_neural(state: State, scope: str, source: Path, output: Path, cap: int, *,
@@ -115,54 +134,67 @@ def run_neural(state: State, scope: str, source: Path, output: Path, cap: int, *
     if cap < 4_000_000:
         return {"status": "cpu", "reason": "disabled_or_inadequate_teardown_reserve"}
     lock_root = lock_root or Path.home() / ".cache/music-restoration"
+    try:
+        with exclusive(lock_root / "colab.lock"):
+            return _run_locked(state, scope, source, output, cap, runner, lock_root)
+    except LeaseBusy:
+        return {"status": "cpu", "reason": "colab_busy"}
+
+
+def _run_locked(state, scope, source, output, cap, runner, lock_root):
     pending = lock_root / "colab-pending.json"
-    with exclusive(lock_root / "colab.lock"):
-        recover(pending, runner)
+    recover(pending, runner)
+    try:
         auth = colab.resolve_colab_auth("auto")
-        if auth == "oauth2" and not (Path.home() / ".config/colab-cli/token.json").is_file():
-            return {"status": "cpu", "reason": "colab_auth_unavailable"}
-        guard = _BoundedRunner(pending, cap, runner)
-        try:
-            if not colab.check_active_sessions(auth=auth, runner=guard)[0]:
-                return {"status": "cpu", "reason": "colab_busy"}
-            balance = colab.query_compute_units(auth=auth, runner=guard)
-            if balance < cap / 1e6:
-                return {"status": "cpu", "reason": "low_balance"}
-        except (colab.ColabError, OSError, subprocess.SubprocessError):
-            return {"status": "cpu", "reason": "colab_preflight_failed"}
-        try:
-            prior = state.reserve(scope, "CU", REQUEST, cap, cap)
-        except BudgetExceeded:
-            return {"status": "cpu", "reason": "cu_exhausted"}
-        if prior is not None:
-            if prior["status"] == "gpu" and all(
-                    (output / k).is_file() and sha256_file(output / k) == v
-                    for k, v in prior["files"].items()):
-                return prior
-            return {"status": "cpu", "reason": "no_second_allocation"}
-        config = colab.ColabJobConfig(
-            input_path=source, out_dir=output, task="neural_declip", gpu="T4", auth=auth,
-            session=f"mr4-{fingerprint(scope)[:12]}", timeout_s=240, min_cu=cap / 1e6,
-            extra_options={"self_supervised": True})
-        used = None
-        try:
-            result = colab.run_colab_job(config, runner=guard)
-            if not result.sessions_clean_after:
-                raise colab.ColabError("missing teardown confirmation")
-            pending.unlink(missing_ok=True)
-            manifest = result.manifest
-            spent = max(0., manifest["cu_delta"])
-            used = round(spent * 1e6)
-            metadata = manifest["colab_metadata"]
-            if not metadata["cuda_available"] or used > cap:
-                raise colab.ColabError("invalid GPU result or accounting")
-            report = {"status": "gpu", "cu_delta": spent, "session_stopped": True,
-                      "rate_cu_per_hour": guard.rate, "gpu_name": metadata["gpu_name"],
-                      "tracks": metadata["tracks"], "gain_db": metadata["album_headroom"]["album_gain_db"],
-                      "files": {r["output_name"]: r["output_sha256"] for r in metadata["tracks"].values()}}
-        except (OSError, colab.ColabError, subprocess.SubprocessError, ValueError, KeyError) as exc:
-            report = {"status": "cpu", "reason": type(exc).__name__, "stages": guard.history}
-        finally:
-            recover(pending, runner)
-        state.settle(scope, "CU", REQUEST, used, report)
-        return report
+    except colab.ColabError:
+        return {"status": "cpu", "reason": "colab_auth_unavailable"}
+    if auth == "oauth2" and not (Path.home() / ".config/colab-cli/token.json").is_file():
+        return {"status": "cpu", "reason": "colab_auth_unavailable"}
+    guard = _BoundedRunner(pending, cap, runner)
+    try:
+        if not colab.check_active_sessions(auth=auth, runner=guard)[0]:
+            return {"status": "cpu", "reason": "colab_busy"}
+        balance = colab.query_compute_units(auth=auth, runner=guard)
+        if balance < cap / 1e6:
+            return {"status": "cpu", "reason": "low_balance"}
+    except (colab.ColabError, OSError, subprocess.SubprocessError):
+        return {"status": "cpu", "reason": "colab_preflight_failed"}
+    try:
+        prior = state.reserve(scope, "CU", REQUEST, cap, cap)
+    except BudgetExceeded:
+        return {"status": "cpu", "reason": "cu_exhausted"}
+    if prior is not None:
+        if prior["status"] == "gpu" and all(
+                (output / k).is_file() and sha256_file(output / k) == v
+                for k, v in prior["files"].items()):
+            return prior
+        return {"status": "cpu", "reason": "no_second_allocation"}
+    config = colab.ColabJobConfig(
+        input_path=source, out_dir=output, task="neural_declip", gpu="T4", auth=auth,
+        session=f"mr4-{fingerprint(scope)[:12]}", timeout_s=240, min_cu=cap / 1e6,
+        extra_options={"self_supervised": True}, session_root=lock_root)
+    used = None
+    try:
+        result = colab.run_colab_job(config, runner=guard)
+        if not result.sessions_clean_after:
+            raise colab.ColabError("missing teardown confirmation")
+        pending.unlink(missing_ok=True)
+        sync_dir(lock_root)
+        manifest = result.manifest
+        spent = max(0., manifest["cu_delta"])
+        # A zero balance delta can be delayed accounting. Leave its entire
+        # reservation in force instead of claiming a free GPU allocation.
+        used = math.ceil(spent * 1e6) if spent else None
+        metadata = manifest["colab_metadata"]
+        if not metadata["cuda_available"] or (used is not None and used > cap):
+            raise colab.ColabError("invalid GPU result or accounting")
+        report = {"status": "gpu", "cu_delta": spent, "session_stopped": True,
+                  "rate_cu_per_hour": guard.rate, "gpu_name": metadata["gpu_name"],
+                  "tracks": metadata["tracks"], "gain_db": metadata["album_headroom"]["album_gain_db"],
+                  "files": {r["output_name"]: r["output_sha256"] for r in metadata["tracks"].values()}}
+    except (OSError, colab.ColabError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        report = {"status": "cpu", "reason": type(exc).__name__, "stages": guard.history}
+    finally:
+        recover(pending, runner)
+    state.settle(scope, "CU", REQUEST, used, report)
+    return report

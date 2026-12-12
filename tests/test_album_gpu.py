@@ -89,3 +89,52 @@ def test_preflight_and_unknown_allocation_no_second_attempt(tmp_path, monkeypatc
         assert run()["reason"] == "no_second_allocation"
         assert launches == ["T4"]
         assert store.spent("test", "CU") == gpu.MAX_CU_MICRO
+
+
+def test_concurrent_album_uses_cpu_without_touching_live_lease(tmp_path):
+    pending = tmp_path / "colab-pending.json"
+    pending.write_text("{}")
+    def no_external(*args, **kwargs):
+        pytest.fail("busy VM must not be touched")
+    with State(tmp_path / "state") as store, gpu.exclusive(tmp_path / "colab.lock"):
+        gpu.recover_interrupted(lock_root=tmp_path, runner=no_external)
+        outcome = gpu.run_neural(store, "job", tmp_path / "in", tmp_path / "out",
+                                 gpu.MAX_CU_MICRO, lock_root=tmp_path, runner=no_external)
+        assert outcome == {"status": "cpu", "reason": "colab_busy"}
+        assert pending.exists() and not store.spent("job", "CU")
+
+
+def test_reported_zero_cu_preserves_reservation_and_output_is_pinned(tmp_path, monkeypatch):
+    monkeypatch.setattr(colab_runner, "resolve_colab_auth", lambda *a: "adc")
+    monkeypatch.setattr(colab_runner, "check_active_sessions", lambda **kw: (True, ""))
+    monkeypatch.setattr(colab_runner, "query_compute_units", lambda **kw: 100.)
+    calls = []
+    out = tmp_path / "out"
+    def completed(config, runner):
+        calls.append(config.session)
+        assert config.session_root == tmp_path
+        out.mkdir()
+        file = out / "001.flac"
+        file.write_bytes(b"mock worker output")
+        tracks = {"001.flac": {"output_name": file.name, "output_sha256": gpu.sha256_file(file)}}
+        report = {"cuda_available": True, "gpu_name": "T4", "tracks": tracks,
+                  "album_headroom": {"album_gain_db": 0.}}
+        return SimpleNamespace(sessions_clean_after=True, manifest={"cu_delta": 0., "colab_metadata": report})
+    monkeypatch.setattr(colab_runner, "run_colab_job", completed)
+    with State(tmp_path / "state") as store:
+        def run():
+            return gpu.run_neural(store, "job", tmp_path / "in", out, gpu.MAX_CU_MICRO, lock_root=tmp_path)
+        assert run()["status"] == run()["status"] == "gpu"
+        assert store.spent("job", "CU") == gpu.MAX_CU_MICRO
+        (out / "001.flac").write_bytes(b"tampered")
+        assert run()["reason"] == "no_second_allocation"
+        assert len(calls) == 1
+
+
+def test_unconfirmed_teardown_keeps_marker_and_blocks(tmp_path, monkeypatch):
+    monkeypatch.setattr(colab_runner, "find_colab_bin", lambda *a: "/bin/true")
+    pending = tmp_path / "colab-pending.json"
+    pending.write_text(json.dumps({"session": "mr4", "auth": "adc", "config": str(tmp_path / "cfg")}))
+    with pytest.raises(gpu.TeardownError):
+        gpu.recover_interrupted(lock_root=tmp_path, runner=lambda *a, **kw: process("[busy]"))
+    assert pending.exists()
