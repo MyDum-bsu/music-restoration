@@ -19,7 +19,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[4]  # repo root: <root>/.factory/integration/oracle/<ID>/file
+# The oracle moved to <root>/oracle/<ID>. Check the nearest project so the
+# repository-wide test below cannot accidentally run against a parent directory.
+ROOT = next(parent for parent in Path(__file__).resolve().parents
+            if (parent / "pyproject.toml").is_file() and (parent / "rnext").is_dir())
 SKILLS = ROOT / "skills"
 
 MACHINE_PATHS = ("/media/", "/home/", "Desktop/projects", "C:\\")
