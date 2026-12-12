@@ -1,0 +1,125 @@
+{
+  "native": {
+    "model": "gpt-6.3-astra",
+    "endpoint": "/v1/responses",
+    "cases": {
+      "unchanged": {
+        "excerpt": {
+          "start_seconds": 0.0,
+          "seconds": 15.0,
+          "rate": 44100,
+          "channels": 2,
+          "levels_db": [
+            -19.999999570517133,
+            -19.999999570517133
+          ],
+          "a_sha256": "4e1b580633e32d21a59c996f6d5770a7fb2ac2f0c13134adfe77f40a9ceb1242",
+          "b_sha256": "4e1b580633e32d21a59c996f6d5770a7fb2ac2f0c13134adfe77f40a9ceb1242"
+        },
+        "critic": {
+          "accepted": false,
+          "status": "http_429",
+          "usd_micro": null,
+          "reservation_usd_micro": 73728,
+          "request_sha256": "a2bb342af94846ad57779fdd032959706887f785d6c6f02080df7dc4890f4f48",
+          "usage": {}
+        }
+      },
+      "reconstructed": {
+        "excerpt": {
+          "start_seconds": 1.94,
+          "seconds": 15.0,
+          "rate": 44100,
+          "channels": 2,
+          "levels_db": [
+            -19.99998162629583,
+            -19.999999878397595
+          ],
+          "a_sha256": "4ab0d407c5da2047b0bb2fe0a9db61b64c5daed8dee694a713fa1025f3d249a5",
+          "b_sha256": "8a816601fa2b0f21d402f3c86c5e020d8144278049eeac045e461837f13fea45"
+        },
+        "critic": {
+          "accepted": false,
+          "status": "http_429",
+          "provider_type": "insufficient_quota",
+          "provider_code": "credit_balance_exhausted",
+          "usd_micro": null,
+          "reservation_usd_micro": 73728,
+          "request_sha256": "317bef781fa72d4651bde37bb22e26f01b00e45537feab31212e71ba9fe8804c",
+          "usage": {}
+        }
+      }
+    },
+    "reserved_usd_micro": 147456,
+    "provider_usage_known": false,
+    "listening_verdicts": 0
+  },
+  "colab": {
+    "gpu_name": "Tesla T4",
+    "status": "gpu",
+    "cu_delta": 0.0,
+    "session_stopped": true,
+    "rate_cu_per_hour": 1.32,
+    "clean_bit_exact": true,
+    "before": {
+      "scale_aligned_sdr_db": 27.728082047523852,
+      "gain_to_clean": 1.0059322933663493,
+      "relative_error": 0.04107673323979763,
+      "fixed_gain_sdr_db": 27.639624182923612
+    },
+    "after": {
+      "scale_aligned_sdr_db": 27.728082047523852,
+      "gain_to_clean": 1.0059322933663493,
+      "relative_error": 0.04107673323979763,
+      "fixed_gain_sdr_db": 27.639624182923612
+    },
+    "reserved_cu_micro": 10000000,
+    "balance_delta_cu_micro": 0,
+    "sessions_clean_after": true,
+    "worker_seconds": 11.345,
+    "neural_source_sha256": "ec99e8f615d0c4d00ad8ba2547730275b1d6e2246d6e49286041429cb16473d2",
+    "tracks": {
+      "clean.flac": {
+        "input_sha256": "cceea24bbfd1dc96146423bf9e47eb9fe4ae3a7c556f46ca0f223a7f2eecfd29",
+        "output_sha256": "cceea24bbfd1dc96146423bf9e47eb9fe4ae3a7c556f46ca0f223a7f2eecfd29",
+        "neural_declip": {
+          "method": "self_supervised_conv1d",
+          "clipped_samples_detected": 0,
+          "steps": 0,
+          "validated": false,
+          "reason": "insufficient_evidence"
+        },
+        "delivery_qc": {
+          "tp_dbfs": -5.129945743291776,
+          "spikes": 0,
+          "max_spectral_drift_db": 0.0,
+          "dr": 10.995868694893712,
+          "short_block_estimate": false,
+          "crest_db": 15.93736615185776
+        }
+      },
+      "clipped.flac": {
+        "input_sha256": "b86ca511ed8bda5df65e77f94c472f1f9e0bf3941e97292a7d538a004c435a45",
+        "output_sha256": "b86ca511ed8bda5df65e77f94c472f1f9e0bf3941e97292a7d538a004c435a45",
+        "neural_declip": {
+          "method": "self_supervised_conv1d",
+          "clipped_samples_detected": 1219,
+          "steps": 120,
+          "validated": false,
+          "level": 0.28999996185302734,
+          "validation_samples": 3451,
+          "validation_mse_ratio": 0.9999999999636581,
+          "reason": "held_out_error"
+        },
+        "delivery_qc": {
+          "tp_dbfs": -9.556625773512575,
+          "spikes": 0,
+          "max_spectral_drift_db": 0.0,
+          "dr": 6.813066721012765,
+          "short_block_estimate": false,
+          "crest_db": 10.379507126749328
+        }
+      }
+    }
+  }
+}

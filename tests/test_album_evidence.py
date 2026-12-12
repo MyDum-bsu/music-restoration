@@ -1,0 +1,101 @@
+"""Reconcile the small published score tables offline without distributing music."""
+import csv
+import json
+from pathlib import Path
+from statistics import median
+
+import pytest
+
+from rnext.album.critic import MAX_USD_MICRO, MODEL
+from rnext.album.gpu import MAX_CU_MICRO
+
+DOCS = Path(__file__).resolve().parents[1] / "docs/validation"
+
+
+def _table(name):
+    with (DOCS / name).open(encoding="utf-8", newline="") as file:
+        rows = list(csv.DictReader(file))
+    keyed = {r["recording"]: r for r in rows}
+    assert len(keyed) == len(rows)
+    return keyed
+
+
+def _document(name):
+    return json.loads((DOCS / name).read_text(encoding="utf-8"))
+
+
+def test_solver_and_tagged_results_reconcile_with_the_same_reference_set():
+    solver = _table("v4-cases.csv")
+    final = _table("v4-album-cases.csv")
+    corpus = {c["id"]: c["split"] for c in _document("declipping-corpus.json")["cases"]}
+    assert {k: r["split"] for k, r in solver.items()} == corpus
+    assert {k: r["split"] for k, r in final.items()} == corpus
+    clean = [k for k in corpus if corpus[k] == "clean_control"]
+    assert len(clean) == 10
+    for k in clean:
+        assert solver[k]["v4_status"] == "kept_original"
+        assert final[k]["accepted"] == "False" and final[k]["pcm_identical"] == "True"
+    for r in final.values():
+        assert max(float(r[m]) for m in ("tp_dbtp", "ffmpeg_tp_dbtp")) <= -1.
+    measured = _document("v4-albums.json")
+    proposed = _document("v4-summary.json")
+    assert measured["listening"] == "offline_mock"
+    assert sum(a["boundaries"] for a in measured["albums"].values()) == 36
+    assert all(a["new_edge_clicks"] == 0 and a["arc_drift_lu"] <= .5
+               for a in measured["albums"].values())
+    for label, keys, n in (
+        ("damaged", set(corpus) - set(clean), 30),
+        ("original_seven", {rec + "_sdr15" for rec in _table("clipping-holdout.csv")}, 7),
+        ("all_holdout_levels", {rec for rec, split in corpus.items() if split == "holdout"}, 21),
+    ):
+        assert len(keys) == n == measured[label]["n"]
+        gains = {k: float(final[k]["delta_sdr_db"]) for k in keys}
+        assert min(gains.values()) == pytest.approx(measured[label]["minimum_delta_sdr_db"])
+        assert min(gains.values()) > 0
+        assert median(gains.values()) == pytest.approx(measured[label]["median_delta_sdr_db"])
+        for arm in ("baseline", "aspade", "SS_PEW"):
+            refs = {k: float(solver[k][arm]) for k in keys}
+            assert measured[label]["wins"][arm] == sum(gains[k] > refs[k] for k in keys)
+            assert median(gains.values()) >= median(refs.values())
+            if label in proposed["sets"]:
+                actual = median(float(solver[k]["v4"]) for k in keys)
+                scores = proposed["sets"][label]["median_delta_sdr_db"]
+                assert actual == pytest.approx(scores["v4"])
+                assert scores[arm] == pytest.approx(median(refs.values()))
+                assert actual >= median(refs.values())
+
+
+def test_stereo_evidence_is_separate_and_contains_real_negative_controls():
+    doc = _document("v4-stereo.json")
+    assert doc["listening"] == "offline_mock"
+    assert (doc["boundaries"], doc["new_edge_clicks"]) == (11, 0)
+    assert doc["max_tp_dbtp"] <= -1. and doc["arc_drift_lu"] <= .5
+    assert len(doc["tracks"]) == 12
+    assert sum(t["damaged_samples"] == 0 for t in doc["tracks"]) == 4
+    for track in doc["tracks"]:
+        assert track["delivery_gates"] == {"passed": True, "violations": []}
+        assert track["ffmpeg_tp_dbtp"] <= -1.
+        change = track["lr_corr_candidate"] - track["lr_corr_degraded"]
+        assert change >= -.02 and change == pytest.approx(track["delta_lr_correlation"])
+        if track["damaged_samples"]:
+            assert track["repaired"] and track["delta_sdr_db"] > 0.
+        else:
+            assert not track["repaired"] and track["pcm_identical"]
+
+
+def test_live_validation_counts_only_returned_verdicts_and_bounds_authorizations():
+    live = _document("v4-live.json")
+    api = live["native"]
+    assert api["model"] == MODEL and api["endpoint"] == "/v1/responses"
+    cases = api["cases"].values()
+    assert api["listening_verdicts"] == sum(r["critic"]["status"] == "native" for r in cases)
+    reserve = sum(r["critic"]["reservation_usd_micro"] for r in cases)
+    assert reserve == api["reserved_usd_micro"] <= MAX_USD_MICRO
+    for case in cases:
+        if case["critic"]["status"] != "native":
+            assert not case["critic"]["accepted"]
+        a, b = case["excerpt"]["levels_db"]
+        assert abs(a-b) <= .1 and case["excerpt"]["seconds"] <= 15
+    gpu = live["colab"]
+    assert gpu["reserved_cu_micro"] <= MAX_CU_MICRO
+    assert gpu["session_stopped"] and gpu["sessions_clean_after"] and gpu["clean_bit_exact"]
