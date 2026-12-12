@@ -152,21 +152,20 @@ def tracker_candidates(html, query):
     return sorted(rows.values(), key=lambda row: (-row["score"], row["topic"]))
 
 
-def acquire(query, target, *, allow_drive=True, tracker=False):
+def acquire(query, *, drive_client=None, tracker=False):
     """Try a pre-staged private Drive album, then an explicitly enabled tracker."""
-    if allow_drive:
+    if drive_client is not None:
         try:
-            albums = [r["Name"] for r in drive.list_remote("intake")
-                      if r.get("IsDir") and isinstance(r.get("Name"), str) and matches(r["Name"], query)]
-        except drive.DriveError:
+            albums = [name for name in drive_client.intake() if matches(name, query)]
+        except (drive.DriveError, RuntimeError, subprocess.SubprocessError):
             if not tracker:
                 raise
             albums = []
         if len(albums) > 1:
             raise ValueError("ambiguous Drive intake album")
         if albums:
-            drive.pull_album(albums[0], target / "album", dry_run=False)
-            return {"origin": "drive", "relative": "album", "label": albums[0]}
+            return {"origin": "drive", "relative": "album", "label": albums[0],
+                    "manifest": drive_client.intake_manifest(albums[0])}
     if not tracker:
         raise FileNotFoundError("album absent from inbox and Drive intake, supply --source")
     client = RTClient()
@@ -191,7 +190,18 @@ def fetch_topic(topic, target):
     with TemporaryDirectory() as tmp:
         torrent = Path(tmp) / "source.torrent"
         client.download_torrent(FORUM + "dl.php?t=" + topic, str(torrent))
-        download_torrent(str(torrent), target / "album")
+        # The descriptor may contain a private tracker token. Retain its hash
+        # only and refuse a different descriptor on any subsequent attempt.
+        digest = sha256_file(torrent)
+        pin = target / "descriptor.sha256"
+        album = target / "album"
+        if album.exists():
+            if not pin.is_file() or pin.read_text() != digest:
+                raise ValueError("tracker descriptor changed during download")
+            download_torrent(str(torrent), album, resume=True)
+        else:
+            pin.write_text(digest)
+            download_torrent(str(torrent), album)
     return {"relative": "album", "topic": topic}
 
 

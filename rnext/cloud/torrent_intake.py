@@ -17,7 +17,7 @@ class IntakeError(ValueError):
     """Invalid album layout or incomplete download."""
 
 
-def _transmission(binary, source, dest, timeout):
+def _transmission(binary, source, dest, timeout, *, resume=False):
     # transmission-cli normally seeds indefinitely. A private completion hook
     # signals *this* parent to stop *this* child; no daemon, killall or RPC.
     with TemporaryDirectory(dir=dest.parent) as tmp:
@@ -25,6 +25,8 @@ def _transmission(binary, source, dest, timeout):
         hook.write_text(f'#!/bin/sh\n: > {shlex.quote(str(done))}\n')
         hook.chmod(0o700)
         cmd = [binary, '-g', tmp, '-w', str(dest), '-f', str(hook), source]
+        if resume:
+            cmd.insert(1, '--verify')
         with subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL) as proc:
             deadline = time.monotonic() + timeout
@@ -50,8 +52,8 @@ def _transmission(binary, source, dest, timeout):
 
 
 def download_torrent(source: str, dest: Path, *, client: str | None = None,
-                     timeout: int = 6 * 3600, runner=subprocess.run) -> None:
-    """Fetch a .torrent file or magnet into a new/empty directory; return only on completion."""
+                     timeout: int = 6 * 3600, runner=subprocess.run, resume: bool = False) -> None:
+    """Fetch into an empty directory or reverify pieces in private, pinned album scratch."""
     source = str(source)
     if source.startswith('magnet:'):
         uri = urlsplit(source)
@@ -70,15 +72,21 @@ def download_torrent(source: str, dest: Path, *, client: str | None = None,
                    if (path := shutil.which(name))), None)
     if not binary:
         raise IntakeError('install aria2c or transmission-cli on the worker')
+    if resume and Path(dest).is_symlink():
+        raise IntakeError('refusing linked staging directory')
     dest = Path(dest).resolve()
     dest.mkdir(parents=True, exist_ok=True)
-    if any(dest.iterdir()):
+    if not resume and any(dest.iterdir()):
         raise IntakeError(f'download directory must be empty: {dest}')
+    if resume and any(p.is_symlink() for p in dest.rglob('*')):
+        raise IntakeError('refusing linked staging entries')
     if Path(binary).name == 'transmission-cli':
-        _transmission(binary, source, dest, timeout)
+        _transmission(binary, source, dest, timeout, resume=resume)
     else:
         cmd = [binary, '--no-conf=true', '--seed-time=0', '--allow-overwrite=false',
                '--dir', str(dest), '--', source]
+        if resume:
+            cmd[1:1] = ['--check-integrity=true', '--bt-hash-check-seed=false', '--auto-file-renaming=false']
         try:
             proc = runner(cmd, timeout=timeout, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

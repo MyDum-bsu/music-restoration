@@ -61,7 +61,8 @@ def encode_flac(y: np.ndarray, sr: int, out_path: Path, tmp_wav: Path,
         raise ValueError(f"unsupported bits: {bits}")
     if y.ndim != 2 or y.shape[1] not in (1, 2):
         raise ValueError("encoder expects mono/stereo PCM [samples, channels]")
-    with wave.open(str(tmp_wav), "wb") as w:
+    # Fail before Wave_write is partially constructed on a read-only volume.
+    with Path(tmp_wav).open("wb") as stream, wave.open(stream, "wb") as w:
         w.setnchannels(y.shape[1])
         w.setsampwidth(bits // 8)
         w.setframerate(sr)

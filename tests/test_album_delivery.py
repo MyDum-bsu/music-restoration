@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import asdict
 from hashlib import md5, sha256
+import io
 import json
 from pathlib import Path
 import shlex
 import subprocess
+import wave
 
 import pytest
 
@@ -238,3 +241,58 @@ def test_unsafe_remote_paths_and_staging_links(tmp_path, package):
     (tmp_path / "target").symlink_to(root)
     with pytest.raises(FileExistsError):
         delivery.local_copy(root, tmp_path / "target", hashes)
+
+
+def test_pinned_drive_intake_resumes_only_missing_bytes_and_verifies_md5(tmp_path):
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as audio:
+        audio.setparams((1, 2, 8000, 0, "NONE", "none"))
+        audio.writeframes(bytes(16000))
+    remote = {"orig/01.wav": stream.getvalue(), "orig/02.wav": stream.getvalue(),
+              "orig/02.lrc": b"[00:00.00]example", "unrelated.bin": b"ignored"}
+    ops, copies = Counter(), []
+    label = "An Artist - One"
+
+    def run(cmd, **kwargs):
+        op, uri = cmd[1:3]
+        ops[op] += 1
+        if op == "lsjson" and "--dirs-only" in cmd:
+            assert uri == "gdrive:private/intake"
+            return completed([{"Name": label, "IsDir": True}])
+        assert uri == "gdrive:private/intake/" + label
+        if op == "lsjson":
+            return completed([{"Path": path, "Size": len(data), "Hashes": {
+                              "md5": md5(data, usedforsecurity=False).hexdigest()}}
+                              for path, data in remote.items()])
+        assert op == "copy" and "--checksum" in cmd
+        names = Path(cmd[cmd.index("--files-from-raw") + 1]).read_text().splitlines()
+        for name in names:
+            copies.append(name)
+            dest = Path(cmd[3]) / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(remote[name])
+            if len(copies) == 1:
+                (dest.parent / "02.wav.aaff1234.partial").write_bytes(b"partial")
+                raise InterruptedError
+        return completed()
+
+    client = delivery.Drive("gdrive:private", binary="mock-rclone", runner=run)
+    request = pipeline.Request(label, str(tmp_path / "out"), library=str(tmp_path / "empty"))
+
+    def attempt():
+        with State(tmp_path / "state") as state, state.run(asdict(request)) as job:
+            return pipeline._locate(state, job, request, client)
+
+    with pytest.raises(InterruptedError):
+        attempt()
+    root, tracks, audit, _ = attempt()
+    assert audit["origin"] == "drive" and len(tracks) == 2 and root.name == "orig"
+    assert attempt()[0] == root and ops == {"lsjson": 2, "copy": 2}
+    assert sorted(copies) == sorted(k for k in remote if k.startswith("orig/"))
+    manifest = client.intake_manifest(label)
+    remote["orig/02.wav"] = b"A"*len(remote["orig/02.wav"])
+    with pytest.raises(ValueError, match="failed verification"):
+        client.pull(label, manifest, tmp_path / "bad")
+    remote["orig/../secret.wav"] = b"never transfer"
+    with pytest.raises(delivery.drive.DriveError):
+        client.intake_manifest(label)

@@ -114,6 +114,74 @@ class Drive:
             raise FileExistsError("unexpected Drive path or empty stat")
         return True
 
+    def intake(self):
+        """List only candidate directories on the account checked by the pipeline."""
+        uri = drive.build_remote_uri("intake", self.base)
+        text = self._call("lsjson", uri, "--dirs-only", missing=(3, 4))
+        if text is None:
+            return []
+        rows = json.loads(text)
+        if not isinstance(rows, list):
+            raise ValueError("invalid intake listing")
+        return [r["Name"] for r in rows if isinstance(r, dict) and r.get("IsDir") is True
+                and isinstance(r.get("Name"), str)]
+
+    def intake_manifest(self, album):
+        """Pin a duplicate-free, lossless input layout before transferring any bytes."""
+        from rnext.album.sources import AUDIO, AUX
+        uri = drive.build_remote_uri("intake/" + drive.album_name(album), self.base)
+        rows = json.loads(self._call("lsjson", uri, "--recursive", "--files-only", "--hash", timeout=300))
+        if not isinstance(rows, list):
+            raise ValueError("invalid Drive inventory")
+        files = {}
+        for row in rows:
+            name = row.get("Path") if isinstance(row, dict) else None
+            if not isinstance(name, str) or name in files:
+                raise ValueError("missing or duplicate intake path")
+            if not name.startswith(("orig/", "masters/")) or Path(name).suffix.lower() not in AUDIO | AUX:
+                continue
+            for part in name.split("/"):
+                drive.album_name(part)
+            codes = {k.lower(): v for k, v in (row.get("Hashes") or {}).items()}
+            digest, size = codes.get("md5"), row.get("Size")
+            if (not isinstance(digest, str) or not re.fullmatch(r"[\da-fA-F]{32}", digest)
+                    or type(size) is not int or size < 0):
+                raise ValueError("missing Drive intake MD5 or size")
+            files[name] = [size, digest.lower()]
+        if not any(p.startswith("orig/") and Path(p).suffix.lower() in AUDIO for p in files):
+            raise ValueError("no intake audio under orig/")
+        return files
+
+    def pull(self, album, manifest, dest):
+        """Copy missing or damaged files from the pinned snapshot without a second full transfer."""
+        uri = drive.build_remote_uri("intake/" + drive.album_name(album), self.base)
+        dest.mkdir(exist_ok=True)
+        for extra in set(inventory(dest)) - manifest.keys():
+            # Recent rclone versions can leave a named temporary file after
+            # SIGKILL. Only discard recognized scratch for a pinned filename.
+            name = re.sub(r"(?:\.[0-9a-f]{8})?\.partial$", "", extra)
+            if name == extra or name not in manifest:
+                raise ValueError("unexpected files in Drive intake staging area")
+            (dest / extra).unlink()
+
+        def matches(name):
+            path = dest / name
+            size, digest = manifest[name]
+            return path.is_file() and path.stat().st_size == size and _md5(path) == digest
+
+        pending = [name for name in manifest if not matches(name)]
+        if pending:
+            self._copy(uri, str(dest), pending)
+        if set(inventory(dest)) != manifest.keys() or not all(matches(name) for name in manifest):
+            raise ValueError("Drive intake contents changed or failed verification")
+        return {"verified_files": len(manifest), "digest": fingerprint(manifest)}
+
+    def _copy(self, source, dest, names):
+        with TemporaryDirectory() as tmp:
+            allow = Path(tmp) / "files"
+            allow.write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
+            self._call("copy", source, dest, "--checksum", "--files-from-raw", str(allow), timeout=14400)
+
     def verify(self, root, uri, hashes):
         """Check the complete, duplicate-free MD5 and size inventory on Drive."""
         files = json.loads(self._call("lsjson", uri, "--recursive", "--files-only", "--hash", timeout=300))
@@ -151,11 +219,7 @@ class Drive:
             # creates a file in the local album during the transfer.
             if not same_tree(root, hashes):
                 raise ValueError("local album changed before Drive upload")
-            with TemporaryDirectory() as tmp:
-                allow = Path(tmp) / "files"
-                allow.write_text("".join(f"{name}\n" for name in hashes), encoding="utf-8")
-                self._call("copy", str(root), stage, "--checksum", "--files-from-raw", str(allow),
-                           timeout=14400)
+            self._copy(str(root), stage, hashes)
             self.verify(root, stage, hashes)
             if self._exists(uri):
                 raise FileExistsError("Drive destination appeared during upload")

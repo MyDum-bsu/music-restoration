@@ -268,3 +268,42 @@ def test_copied_flac_drops_invalid_timed_tags_and_tiny_front_only(tmp_path):
     original.with_suffix(".LRC").write_text("[offset:20]\n[00:00.50]correct")
     info = meta.tag(original, target, release, 1, 1, 1., catalog)
     assert info["synced"] and info["lyrics_source"] == "sidecar"
+
+
+def test_tracker_partial_resume_rechecks_pieces_and_requires_same_descriptor(tmp_path, monkeypatch):
+    from rnext.cloud import torrent_intake
+    from rnext.album.store import STAGES, State
+
+    body, calls = [b"private descriptor"], []
+
+    class Client:
+        def download_torrent(self, url, dest):
+            Path(dest).write_bytes(body[0])
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        dest = Path(cmd[cmd.index("--dir") + 1])
+        if len(calls) == 1:
+            (dest / "one.flac").write_bytes(b"piece")
+            raise InterruptedError
+        assert (dest / "one.flac").read_bytes() == b"piece"
+        assert "--check-integrity=true" in cmd and "--bt-hash-check-seed=false" in cmd
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(src, "RTClient", Client)
+    monkeypatch.setattr(shutil, "which", lambda name: "/bin/aria2c")
+    monkeypatch.setattr(src, "download_torrent",
+                        lambda path, dest, **kw: torrent_intake.download_torrent(path, dest, runner=fake_run, **kw))
+    with State(tmp_path / "state") as state, state.run({"name": "subject"}) as job:
+        def step():
+            return state.step(job, STAGES[0], "topic-123", "123", lambda target:
+                              src.fetch_topic("123", target), resume_transfer=True)
+        with pytest.raises(InterruptedError):
+            step()
+        body[0] = b"changed"
+        with pytest.raises(ValueError, match="descriptor changed"):
+            step()
+        body[0] = b"private descriptor"
+        first = step()
+        assert first.digest == step().digest and len(calls) == 2
+        assert not any(name.endswith(".torrent") for name in first.files)

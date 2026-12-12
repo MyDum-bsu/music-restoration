@@ -176,10 +176,12 @@ class State:
                 raise ValueError(f"{name} changed since this job started")
 
     def step(self, job: str, stage: str, unit: str, inputs, work: Callable[[Path], dict],
-             *, valid: Callable[[Artifact], bool] | None = None) -> Artifact:
+             *, valid: Callable[[Artifact], bool] | None = None, resume_transfer=False) -> Artifact:
         """Commit one pure task, or an externally idempotent operation, per dependency set."""
         if stage not in STAGES:
             raise ValueError(f"unknown stage {stage}")
+        if resume_transfer and stage != STAGES[0]:
+            raise ValueError("partial files may only be reused by verified intake transfers")
         signature = fingerprint([stage, unit, inputs])
         parent = self.root / job / stage
         parent.mkdir(parents=True, exist_ok=True)
@@ -215,11 +217,18 @@ class State:
                 if not row or row[1] != "done" or row[0] != raw:
                     self._complete(key, signature, raw)
                 return artifact
-        for path in (target, temp):
-            if path.exists():
-                shutil.rmtree(path)
         scratch = temp / "artifacts"
-        scratch.mkdir(parents=True)
+        # Interrupted downloads can retain verified files or torrent pieces.
+        # Reuse only this request's private scratch space, never a bad commit.
+        keep = (resume_transfer and row and row[1] in ("running", "failed") and
+                scratch.is_dir() and not (temp / "commit.json").exists())
+        if keep:
+            inventory(temp)  # refuse symlinks and devices before resuming
+        if target.exists():
+            shutil.rmtree(target)
+        if temp.exists() and not keep:
+            shutil.rmtree(temp)
+        scratch.mkdir(parents=True, exist_ok=bool(keep))
         with self.db:
             self.db.execute("""INSERT INTO steps VALUES (?,?,?,?,'running',1,NULL,NULL)
                 ON CONFLICT(job,stage,unit) DO UPDATE SET status='running',attempts=attempts+1,

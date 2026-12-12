@@ -103,7 +103,7 @@ def _expand_images(state, job, chosen, formats):
     return [dict(item, id=f"{i:03d}") for i, item in enumerate(items, 1)]
 
 
-def _locate(state, job, request):
+def _locate(state, job, request, drive_client=None):
     roots = [Path(p) for p in request.sources]
     if not roots:
         roots = sources.local_editions(request.name, Path(request.library) if request.library else None,
@@ -112,10 +112,14 @@ def _locate(state, job, request):
     if not roots:
         if request.offline:
             raise FileNotFoundError("album absent from local inbox")
-        acquired = state.step(job, DISCOVER, "acquire", request.name, lambda out: sources.acquire(
-            request.name, out, allow_drive=request.drive, tracker=request.tracker))
+        acquired = state.step(job, DISCOVER, "acquire", request.name, lambda _: sources.acquire(
+            request.name, drive_client=drive_client if request.drive else None, tracker=request.tracker))
         acquisition = acquired.data
         if acquisition["origin"] == "drive":
+            if acquisition.get("manifest"):
+                acquired = state.step(job, DISCOVER, "drive-intake", acquisition, lambda out:
+                    drive_client.pull(acquisition["label"], acquisition["manifest"], out / "album"),
+                    resume_transfer=True)
             roots = [acquired.path / acquisition["relative"]]
     descriptions, rows = [], []
 
@@ -140,7 +144,7 @@ def _locate(state, job, request):
         for topic in acquisition["ranked"]:
             unit = "topic-" + topic["topic"]
             album = state.step(job, DISCOVER, unit, topic["topic"],
-                               lambda out: sources.fetch_topic(topic["topic"], out))
+                               lambda out: sources.fetch_topic(topic["topic"], out), resume_transfer=True)
             measure(album.path / album.data["relative"])
             if any(row["eligible"] for row in rows):
                 acquisition = {**acquisition, "chosen": topic}
@@ -292,7 +296,7 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
         if request.phone is not None:
             phone_client = phone_client or delivery.Phone(request.phone or None)
             state.pin(job, "ADB device", phone_client.serial)
-        root, tracks, ranking, selected = _locate(state, job, request)
+        root, tracks, ranking, selected = _locate(state, job, request, drive_client)
         notify(DIAGNOSE, job)
         for t in tracks:
             t["diagnosis"] = state.step(job, DIAGNOSE, t["id"], [t["sha256"], t["bits"]],
