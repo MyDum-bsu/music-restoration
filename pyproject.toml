@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "music-restoration"
-version = "2.2.0"
+version = "4.0.0"
 description = "Conservative audio restoration and music-library agent skills with provenance and encoded quality checks"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,11 +22,15 @@ dependencies = [
     "joblib>=1.2",
 ]
 
+[project.scripts]
+mr = "mr_cli.__main__:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
 
 [tool.setuptools]
-packages = ["rnext", "rnext.cloud", "rnext.dsp", "rnext.ml", "rnext.phone"]
+packages = ["rnext", "rnext.cloud", "rnext.dsp", "rnext.ml", "rnext.phone", "rnext.album", "mr_cli"]
+package-dir = {mr_cli = "scripts/mr_cli"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

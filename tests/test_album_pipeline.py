@@ -1,0 +1,249 @@
+"""Real FLAC round trips and abrupt process death through the six album stages."""
+from __future__ import annotations
+
+from dataclasses import replace
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import wave
+
+from mutagen.flac import FLAC
+import numpy as np
+from PIL import Image
+import pytest
+from scipy.io import wavfile
+
+from research.corpus_synth import _clean_music_signal
+from rnext.album import preflight, quality
+from rnext.album.critic import OfflineCritic
+from rnext.album.pipeline import Request, process
+from rnext.album.store import Artifact, STAGES, State, inventory
+from rnext.cloud.colab_worker import write_flac24
+
+ROOT = Path(__file__).resolve().parents[1]
+RATE = 12000
+
+
+def track(x, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_flac24(path, x, RATE)
+    return path
+
+
+def offline(src, dest, **kwargs):
+    return Request(name="Tides - Aphelion", sources=(str(src),), dest=str(dest), offline=True,
+                   drive=False, usd_micro=0, **kwargs)
+
+
+def cli(*args, env=None):
+    p = subprocess.run([str(ROOT / "mr"), *map(str, args), "--json"], cwd=ROOT,
+                       text=True, capture_output=True, env=env)
+    assert p.returncode == 0, p.stdout + p.stderr
+    return json.loads(p.stdout)
+
+
+def pcm(path):
+    with wave.open(str(path), "rb") as wav:
+        return wav.readframes(wav.getnframes())
+
+
+def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
+    src, dest = tmp_path / "inbox", tmp_path / "out"
+    clean = _clean_music_signal(9247, RATE, 9, percussive=True) * .74
+    left, middle, right = np.split(clean, 3)
+    left[:, 1] = -left[:, 0]
+    tracks = [track(x, src / f"{i:02d} - Song {i}.flac") for i, x in
+              enumerate((left, middle.clip(-.26, .26), right + .027), 1)]
+    Image.new("RGB", (1200, 1100), "teal").save(src / "front.png")
+    for path in tracks:
+        path.with_suffix(".lrc").write_text("[00:00.00]First\n[00:01.00]Second\n")
+    original = inventory(src)
+    order = []
+    request = offline(src, dest, require_metadata=True)
+    with State(tmp_path / "state") as state:
+        result = process(state, request, progress=lambda stage, _: order.append(stage))
+        assert order == list(STAGES)
+        assert result["tracks"] == 3 and result["processed"] == 2
+        assert result["synced"] == 3 and result["spend_or_reserved_micro"] == {"USD": 0, "CU": 0}
+        assert result["cover"]["width"] == 1200 and result["cover"]["height"] == 1100
+        assert inventory(src) == original
+        doc = json.loads((dest / "report.json").read_text())
+        assert str(tmp_path) not in json.dumps(doc)
+        assert doc["max_tp_dbtp"] <= -1.0 and doc["arc_drift_lu"] <= .5
+        assert doc["album_gain_db"] == 0
+        assert len(doc["boundaries"]) == 2 and doc["new_edge_clicks"] == 0
+        for seam in doc["boundaries"]:
+            assert seam["slope_error"] == seam["derivative_error"] == 0
+        a, b, c = doc["tracks"]
+        assert a["qc"]["bit_exact_pcm"] and a["qc"]["correlation"] == pytest.approx(-1.)
+        assert b["diagnosis"]["masked_samples"] > 0 and b["proposal"]["repair"]["iterations"] > 0
+        assert c["diagnosis"]["evidence"] == "dc_offset"
+        assert all(t["qc"]["correlation"] >= t["diagnosis"]["correlation"]-.02 for t in doc["tracks"])
+        for name in dest.glob("*.flac"):
+            tagged = FLAC(name)
+            assert tagged["album"] == ["Aphelion"] and tagged["artist"] == ["Tides"]
+            assert tagged["syncedlyrics"][0] == name.with_suffix(".lrc").read_text().strip()
+            assert tagged.pictures[0].height == 1100
+        after, _ = quality.decode(next(dest.glob("003*.flac")))
+        assert abs(after.mean()) < .005
+        key = Path(result["abx_key"])
+        assert not key.is_relative_to(dest)
+        answers = json.loads(key.read_text())
+        assert set(answers) == {"002", "003"}
+        for number, labels in answers.items():
+            pack = dest / "listening" / number
+            assert pcm(pack / "X.wav") == pcm(pack / (labels["X"] + ".wav"))
+            # A release manifest must not give away X via a repeated file checksum.
+            assert len({(pack / f"{k}.wav").read_bytes() for k in "ABX"}) == 3
+            assert Image.open(pack / "spectrum.png").width >= 1000
+            assert "answer" not in inventory(pack)
+        html = (dest / "report.html").read_text()
+        assert "Aphelion" in html and html.count("<audio") == 6
+        assert "0 of 2" in html and "Compare source and delivery" in html
+        assert "script-src 'sha256-" in html and "current.currentTime = at" in html
+        assert all("dr" in t["qc"] and "crest_db" in t["qc"] for t in doc["tracks"])
+        for line in (dest / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            assert hashlib.sha256((dest / name).read_bytes()).hexdigest() == digest
+
+        # Restarts revalidate integrity without redoing successful stages.
+        monkeypatch.setattr(quality, "decode", lambda *a: pytest.fail("duplicate decode"))
+        assert process(state, request) == result
+        assert state.db.execute("SELECT max(attempts) FROM steps").fetchone() == (1,)
+
+
+def test_metallic_veto_injected_after_actual_repair(tmp_path):
+    x = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
+    source = track(x.clip(-.23, .23), tmp_path / "in" / "1.flac")
+    request = offline(source, tmp_path / "out")
+    with State(tmp_path / "state") as state:
+        result = process(state, request, critic=OfflineCritic({"001": ["metallic_sheen"]}))
+    assert result["vetoes"] == ["001"] and result["processed"] == 0
+    row = json.loads((tmp_path / "out/report.json").read_text())["tracks"][0]
+    assert row["critic"]["defects"] == ["metallic_sheen"]
+    assert not row["listening"]["abx"] and row["qc"]["bit_exact_pcm"]
+    np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next((tmp_path / "out").glob("*.flac")))[0])
+
+
+def test_clean_headroom_conflict_blocks_then_explicit_uniform_trim(tmp_path):
+    t = np.arange(RATE) / RATE
+    x = np.sin(2*np.pi*337*t)[:, None] * .97
+    paths = [track(scale*x, tmp_path / "in" / f"{i}.flac") for i, scale in enumerate((1., .4))]
+    request = offline(paths[0].parent, tmp_path / "out")
+    with State(tmp_path / "state") as state:
+        with pytest.raises(ValueError, match="allow-clean-trim"):
+            process(state, request)
+        assert not (tmp_path / "out").exists()
+        result = process(state, replace(request, allow_clean_trim=True))
+    assert result["max_tp_dbtp"] <= -1 and result["processed"] == 0
+    doc = json.loads((tmp_path / "out/report.json").read_text())
+    assert doc["album_gain_db"] < 0
+    for source, output in zip(paths, sorted((tmp_path / "out").glob("*.flac")), strict=True):
+        np.testing.assert_allclose(quality.decode(output)[0],
+                                   quality.decode(source)[0] * 10**(doc["album_gain_db"]/20), atol=2e-7)
+
+
+def test_late_veto_avoids_forcing_protected_audio_quieter(tmp_path, monkeypatch):
+    x = np.zeros((2048, 1), dtype="f")
+    x[512] = .33
+    monkeypatch.setattr(quality, "decode", lambda path: (x, RATE))
+    tracks = []
+    for number, peak, accepted in (("001", .95, True), ("002", .82, False), ("003", .5, True)):
+        output = tmp_path / number
+        output.mkdir()
+        y = x.copy()
+        y[512] = peak
+        np.save(output / "candidate.npy", y)
+        profile = {"tp_dbfs": quality.true_peak_dbfs(x, RATE), "sample_rate": RATE, "channels": 1}
+        tracks.append({"id": number, "source": number, "diagnosis": Artifact(output, profile, {}),
+                       "qa": Artifact(output, {"accepted": accepted}, {}),
+                       "proposal": Artifact(output, {"pre_gain_tp": quality.true_peak_dbfs(y, RATE)}, {})})
+    plan = quality.plan_album(tracks)
+    assert plan["gain_db"] == 0. and plan["reverted"] == ["001"] and plan["protected"] == ["001", "002"]
+    authorized = quality.plan_album(tracks, allow_clean_trim=True)
+    assert authorized["gain_db"] < 0. and authorized["protected"] == ["002"]
+
+
+def test_real_exit_between_tag_rename_and_sqlite_commit_resume_latest(tmp_path):
+    src, dest, state = tmp_path / "Tides - Aphelion", tmp_path / "release", tmp_path / "jobs"
+    src.mkdir()
+    wave_in = np.rint(_clean_music_signal(57, RATE, 2) * 16000).astype("i2")
+    wavfile.write(src / "full.wav", RATE, wave_in)
+    (src / "full.cue").write_text('FILE "full.wav" WAVE\n TRACK 01 AUDIO\n  TITLE "North"\n'
+        '  INDEX 01 00:00:00\n TRACK 02 AUDIO\n  TITLE "South"\n  INDEX 00 00:00:65\n  INDEX 01 00:01:00\n')
+    code = """
+import os, sys
+from rnext.album.store import State, STAGES
+from scripts.mr_cli.__main__ import main
+complete = State._complete
+def crash(self, key, signature, raw):
+    if key[1:] == (STAGES[4], '001'):
+        os._exit(87)
+    complete(self, key, signature, raw)
+State._complete = crash
+raise SystemExit(main(sys.argv[1:]))
+"""
+    args = ("add-album", str(src), "--work-dir", str(state), "--out", str(dest), "--offline")
+    p = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT, text=True, capture_output=True)
+    assert p.returncode == 87 and not dest.exists(), p.stdout + p.stderr
+    result = cli("resume", "--work-dir", state)
+    assert cli(*args) == result
+    assert result["tracks"] == 2 and result["processed"] == 0
+    paths = sorted(dest.glob("*.flac"))
+    assert [FLAC(p)["title"][0] for p in paths] == ["North", "South"]
+    np.testing.assert_array_equal(np.concatenate([quality.decode(p)[0] for p in paths]), wave_in / 32768.)
+    job, = cli("status", "--work-dir", state)["jobs"]
+    assert job["status"] == "done" and job["complete"] == job["checkpoints"]
+    with State(state) as store:
+        assert store.db.execute("SELECT DISTINCT attempts FROM steps").fetchall() == [(1,)]
+        assert store.db.execute("SELECT count(*) FROM ledger").fetchone() == (0,)
+
+
+def test_doctor_offline_and_unavailable_secrets(monkeypatch):
+    for key in ("_key", "_account", "_phone", "_colab"):
+        monkeypatch.setattr(preflight, key, lambda: pytest.fail("offline probe"))
+    assert preflight.doctor(offline=True)["ready"]
+    def missing():
+        raise RuntimeError("PRIVATE string")
+    for key in ("_key", "_account", "_phone", "_colab"):
+        monkeypatch.setattr(preflight, key, missing)
+    result = preflight.doctor()
+    assert not result["ready"] and "PRIVATE" not in json.dumps(result)
+    assert {c["name"] for c in result["checks"] if c["status"] == "error"} == {
+        "rclone gdrive:", "openai-api.env"}
+
+
+def test_no_network_offline_and_budget_limits(tmp_path):
+    for settings in ({"tracker": True}, {"phone": ""}, {"cu_micro": 5000000},
+                     {"usd_micro": 2000001}, {"usd_micro": -1}, {"cu_micro": 10000001}):
+        with pytest.raises(ValueError):
+            Request("Example", str(tmp_path), offline=True, **settings)
+    with State(tmp_path / "state") as state:
+        with pytest.raises(FileNotFoundError, match="absent"):
+            process(state, Request("Absent", str(tmp_path / "out"), library=str(tmp_path / "empty"), offline=True))
+
+
+def test_seam_gate_catches_nearby_spike_even_when_endpoint_identical(monkeypatch):
+    x = np.zeros((1000, 2), dtype="f")
+    y = x.copy()
+    y[2, 1] = .15
+    tracks = [{"source": "a", "id": "1"}, {"source": "b", "id": "2"}]
+    monkeypatch.setattr(quality, "decode", lambda path: (y if path == "bad" else x, RATE))
+    with pytest.raises(ValueError, match="boundary"):
+        quality.verify_boundaries(tracks, ["ok", "bad"], {"gain_db": 0})
+
+
+def test_phase_inversion_and_stereo_collapse_rejected():
+    x = _clean_music_signal(783, RATE, 2)
+    x[:, 1] = .8 * x[:, 0] + .2 * np.roll(x[:, 1], 3)
+    p = {"correlation": quality.correlation(x), "lufs_i": quality.integrated_lufs(x, RATE),
+         "tp_dbfs": quality.true_peak_dbfs(x, RATE)}
+    y = x.copy()
+    y[:, 1] *= -1
+    assert "phase_correlation" in quality._limits(x, y, RATE, p, preserve_gain=False)[0]
+    x[:, 1] = np.roll(x[:, 0], 23)
+    p.update(correlation=quality.correlation(x))
+    y = np.repeat(x[:, :1], 2, axis=1)
+    assert "phase_correlation" in quality._limits(x, y, RATE, p, preserve_gain=False)[0]

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Run this checkout directly from any working directory.
+set -eu
+root="$(cd "$(dirname "$0")" && pwd)"
+python="$root/.venv/bin/python"
+if [[ ! -x "$python" ]]; then python=python3; fi
+export PYTHONPATH="$root:$root/scripts${PYTHONPATH:+:$PYTHONPATH}"
+exec "$python" -m mr_cli "$@"
