@@ -23,6 +23,55 @@ CEILING = -1.0
 DELIVERY_TARGET = -1.06
 
 
+def supported_peaks(x, sr, bits, mask):
+    """Veto sampled sinusoids and sections lacking reliable amplitude information.
+
+    A sine with its crest halfway between samples has a two-sample plateau
+    every cycle. Even with a DC offset its first differences obey
+    d[n-1] + d[n+1] = 2 cos(w) d[n]. A hard corner breaks that identity.
+    The absolute sum of the four error coefficients is at most eight.
+    Allow 1.5 LSB per sample for rounding and triangular dither.
+    """
+    if not mask.any():
+        return mask
+    checked = mask.copy()
+    width = max(1024, round(sr / 2))
+    lsb = 2.**(1 - min(24, max(8, int(bits or 24))))
+    for channel in range(x.shape[1]):
+        for start in range(0, len(x), width):
+            section = checked[start:start+width, channel]
+            if not section.any():
+                continue
+            # Include context before a short final chunk.
+            region = slice(max(0, min(start, len(x)-width)), start+width)
+            samples = x[region, channel]
+            reliable = samples[~mask[region, channel]]
+            if not reliable.size or np.ptp(reliable) <= 3*lsb:
+                section[:] = False
+                continue
+            delta = np.diff(samples.astype(np.float64))
+            middle = delta[1:-1]
+            energy = np.einsum("i,i->", middle, middle)
+            if len(middle) < 64 or energy == 0:
+                continue
+            sides = delta[:-2] + delta[2:]
+            coefficient = np.einsum("i,i->", sides, middle) / energy
+            if abs(coefficient) <= 2 and np.max(abs(sides - coefficient*middle)) <= 12*lsb:
+                section[:] = False
+    return checked
+
+
+def detect_supported_clip(x, sr, bits):
+    """Keep the raw detector diagnostics and distinguish vetoed evidence."""
+    raw, diagnosis = detect_hard_clip_v2(x, sr, bits=bits)
+    mask = supported_peaks(x, sr, bits, raw)
+    count = int(mask.sum())
+    if count != diagnosis["masked_samples"]:
+        diagnosis["ambiguous_samples"] = diagnosis["masked_samples"] - count
+        diagnosis["masked_samples"] = count
+    return mask, diagnosis
+
+
 class _Transform:
     """Tight Hann frame, redundancy four. Include both partial end windows."""
     def __init__(self, source, frame):
@@ -128,7 +177,7 @@ def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0, execute
 def propose(x, sr, *, bits=24, mask=None, execute=None):
     """Return PCM before headroom, a blind mask and a JSON-ready decision."""
     if mask is None:
-        mask, diagnosis = detect_hard_clip_v2(x, sr, bits=bits)
+        mask, diagnosis = detect_supported_clip(x, sr, bits)
     else:
         _validate_inputs(x, sr, mask)
         diagnosis = {"detector": "supplied", "masked_samples": int(mask.sum())}

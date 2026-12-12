@@ -82,6 +82,23 @@ def test_ten_clean_stereo_masters_retain_every_sample_after_delivery(tmp_path):
         np.testing.assert_array_equal(pcm_out, original / 32768.)
 
 
+def test_periodic_ambiguous_peaks_never_reach_a_solver_or_critic(tmp_path, monkeypatch):
+    src, dest = tmp_path / "in", tmp_path / "out"
+    signal = np.cos(2*np.pi*(np.arange(RATE) + .5)/96)
+    originals = [track((.55*signal)[:, None], src / "01.flac"),
+                 track((.37*np.sign(signal))[:, None], src / "02.flac")]
+    monkeypatch.setattr(quality, "propose", lambda *a, **kw: pytest.fail("unnecessary solve"))
+    monkeypatch.setattr(OfflineCritic, "listen", lambda *a: pytest.fail("unnecessary review"))
+    with State(tmp_path / "state") as state:
+        result = process(state, offline(src, dest))
+    assert result["processed"] == 0 and result["critic_status"] == {"no_candidate": 2}
+    doc = json.loads((dest / "report.json").read_text())
+    assert all(t["clip_density"] == 0 for t in doc["ranking"]["editions"][0]["tracks"])
+    assert all(t["diagnosis"]["ambiguous_samples"] > 0 for t in doc["tracks"])
+    for original, output in zip(originals, sorted(dest.glob("*.flac")), strict=True):
+        np.testing.assert_array_equal(quality.decode(original)[0], quality.decode(output)[0])
+
+
 def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
     src, dest = tmp_path / "inbox", tmp_path / "out"
     clean = _clean_music_signal(9247, RATE, 9, percussive=True) * .74

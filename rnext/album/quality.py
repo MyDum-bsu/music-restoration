@@ -13,7 +13,7 @@ from rnext.cloud.colab_worker import write_flac24
 from rnext.dsp.album_profiler import analyze_track, dynamics_metrics, integrated_lufs
 from rnext.dsp.clip_detector import detect_hard_clip_v2
 from rnext.dsp.contour import true_peak_dbfs
-from rnext.dsp.mastering import CEILING, DELIVERY_TARGET, multiscale_declip, propose
+from rnext.dsp.mastering import CEILING, DELIVERY_TARGET, multiscale_declip, propose, supported_peaks
 from rnext.dsp.neural import validation_clip, validation_errors
 from rnext.dsp.stereo_safety import stereo_lr_correlation
 
@@ -78,8 +78,14 @@ def diagnose(path, bits, dest):
     profile, mask = analyze_track(x, sr, bits)
     initial = int(mask.sum())
     mask = _extend_plateaus(x, sr, bits, mask)
-    if mask.sum() > initial:
-        profile["additional_plateau_samples"] = int(mask.sum()) - initial
+    extended = int(mask.sum())
+    if extended > initial:
+        profile["additional_plateau_samples"] = extended - initial
+    mask = supported_peaks(x, sr, bits, mask)
+    supported = int(mask.sum())
+    if supported < extended:
+        profile["ambiguous_samples"] = extended - supported
+    if extended > initial or supported < extended:
         pair = mask[1:] & mask[:-1] & (np.signbit(x[1:]) == np.signbit(x[:-1]))
         flat = np.zeros_like(mask)
         flat[:-1] = pair
@@ -93,7 +99,7 @@ def diagnose(path, bits, dest):
     # is never evidence that automatic processing would help this recording.
     evidence = "hard_clip" if mask.any() else "dc_offset" if any(dc) else "preserve"
     return {**profile, "evidence": evidence, "bits": bits, "dc": dc,
-            "correlation": correlation(x), "masked_samples": int(mask.sum())}
+            "correlation": correlation(x), "masked_samples": supported}
 
 
 def read_mask(diagnosis, x):

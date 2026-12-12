@@ -19,7 +19,7 @@ from rnext.cloud import drive
 from rnext.cloud.metrics import sha256_file
 from rnext.cloud.torrent_intake import download_torrent
 from rnext.dsp.album_profiler import dynamics_metrics
-from rnext.dsp.clip_detector import detect_hard_clip_v2
+from rnext.dsp.mastering import detect_supported_clip
 from rnext.rtclient import FORUM, RTClient
 from rnext.rttopic import parse_dr_table, parse_topic_page
 
@@ -330,7 +330,7 @@ def _measure_edition(description):
             reasons.append("invalid_pcm")
             continue
         spectrum = cutoff_evidence(excerpt, sr)
-        mask, _ = detect_hard_clip_v2(excerpt, sr, bits=info["bps"] or 24)
+        mask, _ = detect_supported_clip(excerpt, sr, bits=info["bps"] or 24)
         dynamics = dynamics_metrics(excerpt, sr)
         if not np.isfinite(dynamics["dr"]):
             dynamics["dr"] = None

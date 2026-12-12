@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from rnext.dsp.clip_detector import detect_hard_clip_v2
 from rnext.dsp.declip_methods import _enforce_consistency
+from rnext.dsp.mastering import detect_supported_clip
 
 
 def validation_clip(x, mask, level):
@@ -30,7 +30,7 @@ def validation_errors(target, score, estimate):
 
 def self_supervised(x, sr, torch, device, *, steps=120, bits=24):
     """Return a learned candidate with sign constraints and a validation MSE ratio."""
-    mask, _ = detect_hard_clip_v2(x, sr, bits=bits)
+    mask, _ = detect_supported_clip(x, sr, bits=bits)
     info = {"method": "self_supervised_conv1d", "clipped_samples_detected": int(mask.sum()),
             "steps": 0, "validated": False}
     if not mask.any() or len(x) < 8192:
