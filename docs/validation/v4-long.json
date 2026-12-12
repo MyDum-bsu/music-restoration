@@ -1,0 +1,145 @@
+{
+  "tracks": 3,
+  "origin": "local",
+  "processed": 1,
+  "critic_status": {
+    "no_candidate": 2,
+    "offline_mock": 1
+  },
+  "exposure_micro": {
+    "CU": 0,
+    "USD": 0
+  },
+  "album_gain_db": 0.0,
+  "max_tp_dbtp": -3.521866,
+  "vetoes": [],
+  "new_edge_clicks": 0,
+  "arc_drift_lu": 0.019269905194949644,
+  "synced": 3,
+  "records": [
+    {
+      "title": "Before",
+      "frames": 8640317,
+      "delta_lr_correlation": 0.0,
+      "exact": true,
+      "accepted": false,
+      "evidence": "preserve",
+      "listening": {
+        "abx": false,
+        "level_difference_db": null,
+        "seconds": 15.0,
+        "start_s": 0.0
+      },
+      "changed_samples": 0,
+      "source_pcm_sha256": "1d22d4253c2c30a3afed070dc6002ec1ba082dd068a989cf03443a71b49cf3a3",
+      "delivery_pcm_sha256": "1d22d4253c2c30a3afed070dc6002ec1ba082dd068a989cf03443a71b49cf3a3"
+    },
+    {
+      "title": "Late clipping",
+      "frames": 8639636,
+      "delta_lr_correlation": -0.0001215533588259099,
+      "exact": false,
+      "accepted": true,
+      "evidence": "hard_clip",
+      "listening": {
+        "abx": true,
+        "level_difference_db": 7.014288830831106e-05,
+        "seconds": 15.0,
+        "start_s": 162.62054166666667
+      },
+      "before": 30.198331102272753,
+      "before_local": 19.514311202991415,
+      "after": 37.13880444231463,
+      "after_local": 26.276580757368727,
+      "changed_samples": 21027,
+      "source_pcm_sha256": "a1951c8e5efbac0a0a1e0f0cbc16e8c69d3a0e26cca563ba7088b3933ae7481a",
+      "delivery_pcm_sha256": "ce8fd919801774ed0bf64a3df4618a8b127ef01633cba9e065449c416ecfe404"
+    },
+    {
+      "title": "After",
+      "frames": 8640047,
+      "delta_lr_correlation": 0.0,
+      "exact": true,
+      "accepted": false,
+      "evidence": "preserve",
+      "listening": {
+        "abx": false,
+        "level_difference_db": null,
+        "seconds": 15.0,
+        "start_s": 0.0
+      },
+      "changed_samples": 0,
+      "source_pcm_sha256": "7ad7069541b44fc8729420e2c2f9dc15e64a83ab8aea78d0b50237dbad2766a5",
+      "delivery_pcm_sha256": "7ad7069541b44fc8729420e2c2f9dc15e64a83ab8aea78d0b50237dbad2766a5"
+    }
+  ],
+  "checkpoints": 26,
+  "attempts": 26,
+  "max_attempts": 1,
+  "solved_blocks": 4,
+  "files": 16,
+  "boundaries": [
+    {
+      "before": "002",
+      "curvature_error": 0.0,
+      "delivered_step": 0.0016006231307983398,
+      "derivative_error": 0.0,
+      "new_click": false,
+      "slope_error": 0.0,
+      "source_step": 0.0016006231307983398,
+      "tp_dbtp": -22.598623444434295
+    },
+    {
+      "before": "003",
+      "curvature_error": 0.0,
+      "delivered_step": 0.003757476806640625,
+      "derivative_error": 0.0,
+      "new_click": false,
+      "slope_error": 0.0,
+      "source_step": 0.003757476806640625,
+      "tp_dbtp": -20.00805417972172
+    }
+  ],
+  "continuous_ffmpeg": {
+    "blocks_100ms": 5400,
+    "true_peak_dbtp": -3.530515416593978,
+    "upper_dbtp": -3.52399692500244
+  },
+  "rate_hz": 48000,
+  "pcm_hash_format": "signed s32le, two interleaved channels, 24 valid high bits, decoded with FFmpeg",
+  "trial": "synthetic late clipping, no native or human listening",
+  "recipe": {
+    "seed": 74141,
+    "generator": "research.corpus_synth._clean_music_signal",
+    "quiet_tail": true,
+    "percussive": true,
+    "seconds": 54,
+    "amplitude": 0.7,
+    "loop_overlap_samples": 12000,
+    "loop_head_envelope": "sin^2 ramp from 0 to pi/2 inclusive",
+    "frames": 25920000,
+    "clip_track": 2,
+    "clip_t0_s": 164,
+    "clip_t1_s": 176,
+    "threshold": 0.195
+  },
+  "comparison": {
+    "a_sha256": "dd60ccd66fd6b265ea4b45c0810a083161d174f4d0089e9ccf5dc6125227e97b",
+    "b_sha256": "0f5c1462963490d9baa992b5cf444be47fdad1079c47305e1f474eb2944c6d33",
+    "channels": 2,
+    "levels_db": [
+      -19.999933012773617,
+      -20.00000315508939
+    ],
+    "rate": 48000,
+    "seconds": 15.0,
+    "start_seconds": 162.62054166666667,
+    "start_frame": 7805786,
+    "exhaustive_search_start_frame": 7805786,
+    "power_coverage": 0.9925707573904061,
+    "ffmpeg_lufs": [
+      -20.005,
+      -20.005
+    ]
+  }
+}

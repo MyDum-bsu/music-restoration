@@ -1,4 +1,14 @@
-# Controlled declipping validation — 2026-11-09
+# Restoration validation
+
+For the current album pipeline, see the [v4 cutover report](../MR_V4_CUTOVER.md),
+[paired solver results](v4-summary.json), [decoded album results](v4-albums.json),
+[longer CPU run](v4-extended/v4-albums.json), [transcode screen](v4-transcodes.csv),
+[nine-minute stereo check](v4-long.json) and [live control receipts](v4-live.json).
+See the [sample report](v4-report.png) and [blind ballot](v4-blind.png), or
+[generate the offline example](../MR_V4_CUTOVER.md#try-the-listening-report-without-an-album).
+The sections below document earlier runs.
+
+## Controlled declipping validation — 2026-11-09
 
 The final matrix evaluates defect-specific DSP from commit `1c8c34d`.
 Publication changes do not alter that DSP. The metric is waveform SDR after
