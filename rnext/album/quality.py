@@ -4,10 +4,11 @@ from __future__ import annotations
 import subprocess
 
 import numpy as np
-from scipy import signal
 
+from rnext.album import peaks
 from rnext.album.pcm import decode
 from rnext.album.critic import worst_delta_pair
+from rnext.album.peaks import edge_peak
 from rnext.cloud.colab_worker import write_flac24
 from rnext.dsp.album_profiler import analyze_track, dynamics_metrics, integrated_lufs
 from rnext.dsp.clip_detector import detect_hard_clip_v2
@@ -270,13 +271,11 @@ def _edge(x, start):
     return edge.astype(np.float64)
 
 
-def edge_peak(left, right):
-    """Measure only samples around the actual seam, excluding artificial padded ends."""
-    joint = np.concatenate([left, right])
-    center = len(left) * 4
-    values = signal.resample_poly(joint, 4, 1, axis=0)
-    peak = float(np.max(abs(values[max(0, center-64):center+64]), initial=0))
-    return float(20*np.log10(max(peak, 1e-12)))
+def album_attenuation(worst):
+    """One shared gain. Keep enough margin for final PCM24 quantization."""
+    if not np.isfinite(worst):
+        raise ValueError("invalid album peak")
+    return min(0., DELIVERY_TARGET - worst) if worst > CEILING - .0001 else 0.
 
 
 def plan_album(tracks, *, allow_clean_trim=False):
@@ -290,28 +289,29 @@ def plan_album(tracks, *, allow_clean_trim=False):
     for item in tracks:
         p = item["diagnosis"].data
         accepted = item["qa"].data["accepted"]
-        if accepted and keep_gain and item["proposal"].data["pre_gain_tp"] > CEILING - .0001:
-            accepted = False
-            reverted.append(item["id"])
         if accepted:
             y = np.load(item["proposal"].path / "candidate.npy", mmap_mode="r", allow_pickle=False)
-            peak = item["proposal"].data["pre_gain_tp"]
-        else:
+            meters = peaks.measure(y, p["sample_rate"], item["proposal"].data["pre_gain_tp"])
+            if keep_gain and album_attenuation(max(meters.values())):
+                accepted = False
+                reverted.append(item["id"])
+        if not accepted:
             y, _ = decode(item["source"])
             protected.append(item["id"])
-            peak = p["tp_dbfs"]
+            meters = peaks.measure(y, p["sample_rate"], p["tp_dbfs"])
         fmt = (p["sample_rate"], p["channels"])
         if previous is not None and previous[0] == fmt:
             worst = max(worst, edge_peak(previous[1], _edge(y, True)))
-        worst = max(worst, peak)
+        worst = max(worst, *meters.values())
         previous = (fmt, _edge(y, False))
-    gain = min(0., DELIVERY_TARGET - worst) if worst > CEILING - .0001 else 0.
+    gain = album_attenuation(worst)
     if protected and gain and not allow_clean_trim:
         raise ValueError("bit-exact retention conflicts with -1 dBTP, source retained. "
                          "Use --allow-clean-trim to authorize uniform attenuation")
     if gain < -24 or not np.isfinite(gain):
         raise ValueError("unsafe album attenuation")
-    result = {"gain_db": gain, "pre_gain_tp": worst, "protected": protected}
+    result = {"gain_db": gain, "pre_gain_tp": worst, "protected": protected,
+              "peak_policy": peaks.POLICY}
     if reverted:
         result["reverted"] = reverted
     return result
@@ -341,7 +341,8 @@ def verify(path, delivered, diagnosis, decision, candidate, plan):
     identical = bool(np.array_equal(source, actual))
     if error > LSB or (not changed and gain == 1 and not identical):
         raise ValueError("delivery changed protected PCM or added unexpected samples")
-    tp = true_peak_dbfs(actual, sr)
+    meters = peaks.measure(actual, sr, true_peak_dbfs(actual, sr))
+    tp = max(meters.values())
     if tp > CEILING or abs(actual).max() >= 1:
         raise ValueError("decoded true peak exceeds ceiling")
     issues, metrics = _limits(source, actual / gain, sr, diagnosis, preserve_gain=False)
@@ -354,7 +355,7 @@ def verify(path, delivered, diagnosis, decision, candidate, plan):
     dynamics = dynamics_metrics(actual, sr)
     if not np.isfinite(dynamics["dr"]):
         dynamics["dr"] = None
-    return {"tp_dbtp": tp, "max_error": error, "bit_exact_pcm": identical, **dynamics,
+    return {"tp_dbtp": tp, "peak_meters": meters, "max_error": error, "bit_exact_pcm": identical, **dynamics,
             "correlation": metrics["correlation"], "loudness_change_lu": shift,
             "lufs": level, "frames": len(actual), "rate": sr,
             "channels": actual.shape[1]}

@@ -12,7 +12,7 @@ import shutil
 import numpy as np
 
 from rnext import cue
-from rnext.album import delivery, masters, metadata, quality, report, sources
+from rnext.album import delivery, masters, metadata, peaks, quality, report, sources
 from rnext.album.critic import MAX_USD_MICRO, NativeCritic, OfflineCritic
 from rnext.album.gpu import recover_interrupted, run_neural
 from rnext.album.store import STAGES, State, inventory
@@ -327,7 +327,7 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
             t["qa"] = state.step(job, QA, t["id"], [t["sha256"], t["proposal"].digest],
                                   lambda out: quality.listen(t["source"], t["id"], t["proposal"], critic, out))
         choices = [[t["sha256"], t["qa"].digest, t["proposal"].digest] for t in tracks]
-        plan = state.step(job, QA, "headroom", choices, lambda _: quality.plan_album(
+        plan = state.step(job, QA, "headroom", [choices, peaks.POLICY], lambda _: quality.plan_album(
             tracks, allow_clean_trim=request.allow_clean_trim)).data
         for t in tracks:
             if t["id"] in plan.get("reverted", ()):

@@ -112,7 +112,8 @@ def validate(manifest, out):
                 if rate != sr or actual.shape != ref.shape:
                     raise ValueError("misaligned output")
                 row = {"recording": case["id"], "split": case["split"], "accepted": track["accepted"],
-                       "tp_dbtp": track["qc"]["tp_dbtp"], "ffmpeg_tp_dbtp": _ffmpeg_peak(path),
+                       "tp_dbtp": track["qc"]["tp_dbtp"], **track["qc"]["peak_meters"],
+                       "ffmpeg_tp_dbtp": _ffmpeg_peak(path),
                        "pcm_identical": track["qc"]["bit_exact_pcm"],
                        "delta_sdr_db": None, "output_flac_sha256": _digest(path)}
                 if label == "clean":

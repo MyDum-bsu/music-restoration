@@ -98,6 +98,7 @@ def validate(out):
                      - reconstruction_metrics(clean, x)["scale_aligned_sdr_db"])
         row = {"case": name, "bits": bits, "damaged_samples": int(mask.sum()),
                "repaired": decision["accepted"], "pcm_identical": bool(np.array_equal(x, y)),
+               "peak_meters": decision["qc"]["peak_meters"],
                "delta_sdr_db": delta, "delta_lr_correlation": diff, "ffmpeg_tp_dbtp": _ffmpeg_peak(dst),
                "delivery_gates": gates}
         for key in ("lr_corr_clean", "lr_corr_degraded", "lr_corr_candidate", "ild_drift_vs_clean_db",

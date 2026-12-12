@@ -41,6 +41,21 @@ def _cli(name):
     return proc.stdout.splitlines()[0].split(" Copyright")[0]
 
 
+def _meters():
+    """Check the actual FFmpeg filter build before any uploads or paid review."""
+    import numpy as np
+
+    from rnext.album import peaks
+    from rnext.dsp.contour import true_peak_dbfs
+
+    x = np.zeros((4800, 2), dtype="f")
+    x[-24, 1] = .5
+    values = peaks.measure(x, 48000, true_peak_dbfs(x, 48000), timeout=15)
+    if not all(-6.1 < db < -5.9 for db in values.values()):
+        raise ValueError("peak meter calibration failed")
+    return peaks.POLICY
+
+
 def _account():
     from rnext.album.delivery import Drive
     client = Drive()
@@ -93,6 +108,7 @@ def doctor(*, offline=False, drive=True):
     for name in ("numpy", "scipy", "mutagen", "PIL", "matplotlib", "requests", "bs4"):
         check(name, lambda: getattr(importlib.import_module(name), "__version__", "installed"))
     check("album pipeline", lambda: importlib.import_module("rnext.album.pipeline").__name__)
+    check("peak meters", _meters)
     check("openai-api.env", _key, skipped=offline)
     check("rclone gdrive:", _account, skipped=offline or not drive)
     check("colab", _colab, required=False, skipped=offline)

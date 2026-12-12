@@ -3,7 +3,7 @@
   "sample_rate": 48000,
   "seconds_per_track": 4,
   "album_gain_db": 0.0,
-  "max_tp_dbtp": -2.326916286630661,
+  "max_tp_dbtp": -2.027363,
   "arc_drift_lu": 0.035981918467840046,
   "boundaries": 11,
   "new_edge_clicks": 0,
@@ -14,6 +14,11 @@
       "damaged_samples": 5498,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.017514,
+        "polyphase4_dbtp": -4.011986900441629,
+        "r128_upper_dbtp": -4.006298181817992
+      },
       "delta_sdr_db": 12.976058052377184,
       "delta_lr_correlation": 2.7138238919643953e-05,
       "ffmpeg_tp_dbtp": -4.013189010928365,
@@ -38,6 +43,11 @@
       "damaged_samples": 1506,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.855642,
+        "polyphase4_dbtp": -3.8311809719427874,
+        "r128_upper_dbtp": -3.8290289751918904
+      },
       "delta_sdr_db": 7.145000768254405,
       "delta_lr_correlation": -0.00010332619540498467,
       "ffmpeg_tp_dbtp": -3.8357805415155584,
@@ -62,6 +72,11 @@
       "damaged_samples": 62,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -5.93653,
+        "polyphase4_dbtp": -6.0348447284313025,
+        "r128_upper_dbtp": -6.011918363693251
+      },
       "delta_sdr_db": 3.4170695167551344,
       "delta_lr_correlation": -9.345025582185862e-05,
       "ffmpeg_tp_dbtp": -6.020599913279624,
@@ -86,6 +101,11 @@
       "damaged_samples": 2446,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.332704,
+        "polyphase4_dbtp": -3.3375565625646764,
+        "r128_upper_dbtp": -3.330682796586153
+      },
       "delta_sdr_db": 10.025335779284667,
       "delta_lr_correlation": 0.000686335621751577,
       "ffmpeg_tp_dbtp": -3.337057761744296,
@@ -110,6 +130,11 @@
       "damaged_samples": 4483,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.321782,
+        "polyphase4_dbtp": -4.317502810001881,
+        "r128_upper_dbtp": -4.314788348678325
+      },
       "delta_sdr_db": 13.705038665249091,
       "delta_lr_correlation": 0.0005970165072027855,
       "ffmpeg_tp_dbtp": -4.321928414545301,
@@ -134,6 +159,11 @@
       "damaged_samples": 4019,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.11683,
+        "polyphase4_dbtp": -4.102057942229756,
+        "r128_upper_dbtp": -4.103270843708772
+      },
       "delta_sdr_db": 9.309972147845166,
       "delta_lr_correlation": -0.0004880496452536187,
       "ffmpeg_tp_dbtp": -4.110239066816607,
@@ -158,6 +188,11 @@
       "damaged_samples": 13065,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.942769,
+        "polyphase4_dbtp": -3.9424818926710676,
+        "r128_upper_dbtp": -3.937688902199461
+      },
       "delta_sdr_db": 12.199278016046854,
       "delta_lr_correlation": 0.0003640721354140064,
       "ffmpeg_tp_dbtp": -3.9445254941604864,
@@ -182,6 +217,11 @@
       "damaged_samples": 4960,
       "repaired": true,
       "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.040662,
+        "polyphase4_dbtp": -4.023502743627113,
+        "r128_upper_dbtp": -4.020085311122372
+      },
       "delta_sdr_db": 7.713818089676103,
       "delta_lr_correlation": 2.8094111702126057e-05,
       "ffmpeg_tp_dbtp": -4.026987091094622,
@@ -206,6 +246,11 @@
       "damaged_samples": 0,
       "repaired": false,
       "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -2.982826,
+        "polyphase4_dbtp": -3.067891677317171,
+        "r128_upper_dbtp": -3.0547179645847105
+      },
       "delta_sdr_db": null,
       "delta_lr_correlation": 0.0,
       "ffmpeg_tp_dbtp": -3.0608934996035213,
@@ -230,6 +275,11 @@
       "damaged_samples": 0,
       "repaired": false,
       "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.298069,
+        "polyphase4_dbtp": -3.29347140678495,
+        "r128_upper_dbtp": -3.292530950599824
+      },
       "delta_sdr_db": null,
       "delta_lr_correlation": 0.0,
       "ffmpeg_tp_dbtp": -3.2988779655976748,
@@ -254,6 +304,11 @@
       "damaged_samples": 0,
       "repaired": false,
       "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -2.027363,
+        "polyphase4_dbtp": -2.326916286630661,
+        "r128_upper_dbtp": -2.2758275166500503
+      },
       "delta_sdr_db": null,
       "delta_lr_correlation": 0.0,
       "ffmpeg_tp_dbtp": -2.281473203971379,
@@ -278,6 +333,11 @@
       "damaged_samples": 0,
       "repaired": false,
       "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -5.859805,
+        "polyphase4_dbtp": -5.863512652620193,
+        "r128_upper_dbtp": -5.857116233151097
+      },
       "delta_sdr_db": null,
       "delta_lr_correlation": 0.0,
       "ffmpeg_tp_dbtp": -5.865644353264825,

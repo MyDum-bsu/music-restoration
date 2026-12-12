@@ -180,13 +180,21 @@ The main readings come from the delivered audio. Each spectrogram uses the same 
                         ("Sample rate", f'{qc["rate"]/1000:g} kHz')])
         evidence = escape(row["critic"].get("evidence") or row.get("reason") or "")
         before = row["diagnosis"]
+        meters = qc.get("peak_meters")
+        peak_comparison = f'True peak {_fmt(before["tp_dbfs"])} → {_fmt(qc["tp_dbtp"])} dBTP'
+        if meters:
+            peak_comparison = (
+                f'4× true peak {_fmt(before["tp_dbfs"])} → {_fmt(meters["polyphase4_dbtp"])} dBTP · '
+                f'8× delivery {_fmt(meters["kaiser8_dbtp"])} dBTP · '
+                f'R128 delivery upper bound {_fmt(meters["r128_upper_dbtp"])} dBTP'
+            )
         defects = ", ".join(escape(d.replace("_", " ")) for d in row["critic"].get("defects", ()))
         if defects:
             evidence = f"<strong>{defects}</strong> · {evidence}"
         body.append(f"""<section><small>{label} · {status}</small>
 <h2><span class="number">{i:02d}</span>{name}</h2><p>{evidence}</p>{stats}
 <details><summary>Compare source and delivery</summary>
-<p>True peak {_fmt(before["tp_dbfs"])} → {_fmt(qc["tp_dbtp"])} dBTP ·
+<p>{peak_comparison} ·
 Loudness {_fmt(before["lufs_i"])} → {_fmt(qc["lufs"])} LUFS ·
 L/R correlation {_fmt(before["correlation"])} → {_fmt(qc["correlation"])}</p>
 <p>Dynamic range {_fmt(before["dr"])} → {_fmt(qc.get("dr"))} dB ·
