@@ -201,6 +201,21 @@ def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
         assert state.db.execute("SELECT max(attempts) FROM steps").fetchone() == (1,)
 
 
+def test_extended_schedule_is_opt_in_and_survives_cli_resume(tmp_path):
+    signal = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
+    source = track(signal.clip(-.23, .23), tmp_path / "in/01.flac")
+    dest, root = tmp_path / "out", tmp_path / "state"
+    result = cli("add-album", "Tides - Aphelion", "--source", source, "--out", dest,
+                 "--work-dir", root, "--offline", "--extended-declip")
+    assert result["processed"] == 1 and result["exposure_micro"] == {"CU": 0, "USD": 0}
+    assert cli("resume", result["job"], "--work-dir", root) == result
+    report = json.loads((dest / "report.json").read_text())
+    assert report["tracks"][0]["proposal"]["repair"]["iterations"] == 640
+    with State(root) as state:
+        assert state.config(result["job"])["extended_declip"] is True
+        assert state.db.execute("SELECT max(attempts) FROM steps").fetchone() == (1,)
+
+
 def test_metallic_veto_injected_after_actual_repair(tmp_path):
     x = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
     source = track(x.clip(-.23, .23), tmp_path / "in" / "1.flac")

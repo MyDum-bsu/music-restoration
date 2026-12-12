@@ -14,6 +14,7 @@ from rnext.album.gpu import MAX_CU_MICRO
 from rnext.album.peaks import POLICY
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/validation"
+EDITIONS = ("", "v4-extended/")
 
 
 def _table(name):
@@ -28,9 +29,10 @@ def _document(name):
     return json.loads((DOCS / name).read_text(encoding="utf-8"))
 
 
-def test_solver_and_tagged_results_reconcile_with_the_same_reference_set():
+@pytest.mark.parametrize("edition", EDITIONS)
+def test_solver_and_tagged_results_reconcile_with_the_same_reference_set(edition):
     solver = _table("v4-cases.csv")
-    final = _table("v4-album-cases.csv")
+    final = _table(edition + "v4-album-cases.csv")
     corpus = {c["id"]: c["split"] for c in _document("declipping-corpus.json")["cases"]}
     assert {k: r["split"] for k, r in solver.items()} == corpus
     assert {k: r["split"] for k, r in final.items()} == corpus
@@ -43,7 +45,7 @@ def test_solver_and_tagged_results_reconcile_with_the_same_reference_set():
         meters = [float(r[m]) for m in ("polyphase4_dbtp", "r128_upper_dbtp", "kaiser8_dbtp")]
         assert max(meters) == float(r["tp_dbtp"]) <= -1.
         assert float(r["ffmpeg_tp_dbtp"]) <= -1.
-    measured = _document("v4-albums.json")
+    measured = _document(edition + "v4-albums.json")
     proposed = _document("v4-summary.json")
     assert measured["listening"] == "offline_mock"
     assert sum(a["boundaries"] for a in measured["albums"].values()) == 36
@@ -71,8 +73,22 @@ def test_solver_and_tagged_results_reconcile_with_the_same_reference_set():
                 assert actual >= median(refs.values())
 
 
-def test_stereo_evidence_is_separate_and_contains_real_negative_controls():
-    doc = _document("v4-stereo.json")
+def test_extended_iterations_change_repairs_but_preserve_all_negative_controls():
+    baseline, extended = [_table(path + "v4-album-cases.csv") for path in EDITIONS]
+    assert baseline.keys() == extended.keys()
+    paired = []
+    for key, row in baseline.items():
+        if row["split"] == "clean_control":
+            assert row == extended[key]
+        else:
+            assert row["output_flac_sha256"] != extended[key]["output_flac_sha256"]
+            paired.append(float(extended[key]["delta_sdr_db"]) - float(row["delta_sdr_db"]))
+    assert len(paired) == 30 and min(paired) >= -.5 and median(paired) > 0
+
+
+@pytest.mark.parametrize("edition", EDITIONS)
+def test_stereo_evidence_is_separate_and_contains_real_negative_controls(edition):
+    doc = _document(edition + "v4-stereo.json")
     assert doc["listening"] == "offline_mock"
     assert (doc["boundaries"], doc["new_edge_clicks"]) == (11, 0)
     assert doc["max_tp_dbtp"] <= -1. and doc["arc_drift_lu"] <= .5
@@ -101,12 +117,13 @@ def test_fidelity_scores_allow_one_gain_but_detect_time_varying_error():
         compare(x, modulated[1:], rate)
 
 
-def test_fidelity_table_covers_every_damaged_case_and_all_five_arms():
-    with (DOCS / "v4-fidelity.csv").open(encoding="utf-8", newline="") as file:
+@pytest.mark.parametrize("edition", EDITIONS)
+def test_fidelity_table_covers_every_damaged_case_and_all_five_arms(edition):
+    with (DOCS / edition / "v4-fidelity.csv").open(encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
     keys = [(r["recording"], r["arm"]) for r in rows]
     assert len(set(keys)) == len(rows) == 150
-    corpus = {r["recording"]: r["split"] for r in _table("v4-album-cases.csv").values()
+    corpus = {r["recording"]: r["split"] for r in _table(edition + "v4-album-cases.csv").values()
               if r["delta_sdr_db"]}
     assert set(keys) == {(k, arm) for k in corpus for arm in ARMS}
     for row in rows:

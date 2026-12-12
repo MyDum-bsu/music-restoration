@@ -19,6 +19,7 @@ from rnext.album.gpu import recover_interrupted, run_neural
 from rnext.album.store import STAGES, State, inventory
 from rnext.cloud.colab_worker import write_flac24
 from rnext.cloud.metrics import sha256_file
+from rnext.dsp.mastering import DEFAULT_ITERATIONS, EXTENDED_ITERATIONS
 
 DISCOVER, DIAGNOSE, RESTORE, QA, TAG, PUBLISH = STAGES
 
@@ -39,15 +40,25 @@ class Request:
     allow_clean_trim: bool = False
     require_metadata: bool = False
     version: int = 4
+    extended_declip: bool = False
 
     def __post_init__(self):
         if not self.name.strip() or self.version != 4:
             raise ValueError("empty name or unsupported pipeline version")
         if self.offline and (self.tracker or self.cu_micro or self.phone is not None):
             raise ValueError("offline mode does not use tracker, Colab or ADB")
+        if type(self.extended_declip) is not bool:
+            raise ValueError("invalid declipping schedule")
         for value, limit in ((self.usd_micro, MAX_USD_MICRO), (self.cu_micro, 10000000)):
             if type(value) is not int or not 0 <= value <= limit:
                 raise ValueError("invalid spend limit")
+
+    def saved_config(self):
+        """Keep every existing default job ID, including its listening ledger."""
+        config = asdict(self)
+        if not self.extended_declip:
+            del config["extended_declip"]
+        return config
 
 
 def _split(path, tracks, dest):
@@ -292,7 +303,7 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
     dest = Path(request.dest)
     if not dest.is_absolute() or state.root.is_relative_to(dest.resolve()):
         raise ValueError("use an absolute delivery directory separate from private state")
-    with state.run(asdict(request)) as job:
+    with state.run(request.saved_config()) as job:
         notify(DISCOVER, job)
         if request.cu_micro:
             recover_interrupted()
@@ -326,6 +337,7 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
             t["proposal"] = state.step(job, RESTORE, t["id"], deps, lambda out: quality.tune(
                 t["source"], t["diagnosis"], out, left=i > 0, right=i+1 < len(tracks),
                 preserve_gain=protect and not request.allow_clean_trim, gpu=gpu_data,
+                iterations=EXTENDED_ITERATIONS if request.extended_declip else DEFAULT_ITERATIONS,
                 execute=checkpoint_solver(state, job, t["id"])))
         notify(QA, job)
         if critic is None:

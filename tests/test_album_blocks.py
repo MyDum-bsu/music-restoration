@@ -83,6 +83,8 @@ raise SystemExit(main(sys.argv[1:]))
     first = json.loads(subprocess.check_output(resume, cwd=ROOT))
     assert first["processed"] == 1 and first == json.loads(subprocess.check_output(resume, cwd=ROOT))
     with State(state) as saved:
+        # Default requests keep the original v4 fingerprint and its ledger.
+        assert "extended_declip" not in saved.config(first["job"])
         rows = saved.db.execute("SELECT unit, attempts, status FROM steps WHERE stage=?",
                                 (STAGES[2],)).fetchall()
         blocks = [r for r in rows if r[0].startswith("001-block-")]

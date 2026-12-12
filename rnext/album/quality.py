@@ -13,7 +13,9 @@ from rnext.cloud.colab_worker import write_flac24
 from rnext.dsp.album_profiler import analyze_track, dynamics_metrics, integrated_lufs
 from rnext.dsp.clip_detector import detect_hard_clip_v2
 from rnext.dsp.contour import true_peak_dbfs
-from rnext.dsp.mastering import CEILING, DELIVERY_TARGET, multiscale_declip, propose, supported_peaks
+from rnext.dsp.mastering import (
+    CEILING, DEFAULT_ITERATIONS, DELIVERY_TARGET, multiscale_declip, propose, supported_peaks,
+)
 from rnext.dsp.neural import validation_clip, validation_errors
 from rnext.dsp.stereo_safety import stereo_lr_correlation
 
@@ -169,7 +171,7 @@ def _stable_improvement(cpu, neural):
     return bool(np.all(neural.sum() - neural < .95 * (cpu.sum() - cpu)))
 
 
-def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
+def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db, *, iterations=DEFAULT_ITERATIONS):
     """Compare errors on the exact same additional clipping of known reliable peaks."""
     info = gpu_row["neural_declip"]
     if not info.get("validated"):
@@ -179,7 +181,7 @@ def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
     target, test, score, _ = validation_clip(x, mask, info["level"])
     if score.sum() < 64 or score.sum() != info["validation_samples"]:
         return None, {"selection": "cpu", "reason": "validation_mask_mismatch"}
-    reference, _ = multiscale_declip(test, sr, test != target)
+    reference, _ = multiscale_declip(test, sr, test != target, iterations=iterations)
     err = np.mean((target[score] - test[score])**2)
     ratio = float(np.mean((target[score] - reference[score])**2) / max(err, 1e-20))
     audit = {"cpu_mse_ratio": ratio, "neural_mse_ratio": info["validation_mse_ratio"],
@@ -206,7 +208,7 @@ def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
 
 
 def tune(path, diagnosis, dest, *, left=False, right=False, preserve_gain=False, gpu=None,
-         execute=None):
+         execute=None, iterations=DEFAULT_ITERATIONS):
     """Generate at most one deliverable proposal. An invalid result automatically abstains."""
     p = diagnosis.data
     if p["evidence"] == "preserve":
@@ -217,11 +219,11 @@ def tune(path, diagnosis, dest, *, left=False, right=False, preserve_gain=False,
     audit = {}
     if gpu and mask.any():
         try:
-            y, audit = _select_learned(x, mask, sr, *gpu)
+            y, audit = _select_learned(x, mask, sr, *gpu, iterations=iterations)
         except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
             audit = {"selection": "cpu", "reason": "unusable_gpu_candidate", "error": type(exc).__name__}
     if y is None:
-        y, _, decision = propose(x, sr, bits=p["bits"], mask=mask, execute=execute)
+        y, _, decision = propose(x, sr, bits=p["bits"], mask=mask, execute=execute, iterations=iterations)
     else:
         decision = {"status": "processed_candidate", "repair": {"method": "self_supervised_conv1d"}}
     if audit:

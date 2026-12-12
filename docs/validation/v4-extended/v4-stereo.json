@@ -1,0 +1,360 @@
+{
+  "listening": "offline_mock",
+  "sample_rate": 48000,
+  "seconds_per_track": 4,
+  "album_gain_db": 0.0,
+  "max_tp_dbtp": -2.027363,
+  "arc_drift_lu": 0.0360400913440273,
+  "boundaries": 11,
+  "new_edge_clicks": 0,
+  "tracks": [
+    {
+      "case": "correlated",
+      "bits": 24,
+      "damaged_samples": 5498,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.017488,
+        "polyphase4_dbtp": -4.0119606072639,
+        "r128_upper_dbtp": -4.006298181817992
+      },
+      "delta_sdr_db": 12.921486416280146,
+      "delta_lr_correlation": 2.5152529311345262e-05,
+      "ffmpeg_tp_dbtp": -4.013189010928365,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9777218242064445,
+      "lr_corr_degraded": 0.9777761187283931,
+      "lr_corr_candidate": 0.9778012712577044,
+      "ild_drift_vs_clean_db": 0.00027908018613984065,
+      "band_shape_rms_vs_clean_db": 0.08656201815327214,
+      "phase_coherence_drift_vs_clean": 8.315057902419376e-05,
+      "ipd_error_mean_deg": 0.05863577351395774,
+      "itd_drift_samples": 0.00031285861735991715,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "3.5 dB pan and 16 frame offset",
+      "bits": 24,
+      "damaged_samples": 1506,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.85629,
+        "polyphase4_dbtp": -3.8271879848502817,
+        "r128_upper_dbtp": -3.8290289751918904
+      },
+      "delta_sdr_db": 7.1511679325311945,
+      "delta_lr_correlation": -0.00010422762975070832,
+      "ffmpeg_tp_dbtp": -3.8357805415155584,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9155745572343323,
+      "lr_corr_degraded": 0.9159141675551868,
+      "lr_corr_candidate": 0.9158099399254361,
+      "ild_drift_vs_clean_db": 0.011750424433971673,
+      "band_shape_rms_vs_clean_db": 0.17744588887393592,
+      "phase_coherence_drift_vs_clean": 4.981267767922848e-05,
+      "ipd_error_mean_deg": 0.07104043711810296,
+      "itd_drift_samples": 0.0179782832776354,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "left only",
+      "bits": 24,
+      "damaged_samples": 62,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -5.936658,
+        "polyphase4_dbtp": -6.035045935580382,
+        "r128_upper_dbtp": -6.011918363693251
+      },
+      "delta_sdr_db": 3.4222994679497063,
+      "delta_lr_correlation": -9.364492491792387e-05,
+      "ffmpeg_tp_dbtp": -6.020599913279624,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9564984322625212,
+      "lr_corr_degraded": 0.9569585667958972,
+      "lr_corr_candidate": 0.9568649218709793,
+      "ild_drift_vs_clean_db": 0.010488310526115152,
+      "band_shape_rms_vs_clean_db": 0.19686997009185114,
+      "phase_coherence_drift_vs_clean": 0.0003298455947843282,
+      "ipd_error_mean_deg": 0.06878943355437465,
+      "itd_drift_samples": 0.0006687767027155371,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "asymmetric right with dither",
+      "bits": 16,
+      "damaged_samples": 2446,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.332811,
+        "polyphase4_dbtp": -3.3376630020916447,
+        "r128_upper_dbtp": -3.330682796586153
+      },
+      "delta_sdr_db": 10.05464548062259,
+      "delta_lr_correlation": 0.0006859843668010068,
+      "ffmpeg_tp_dbtp": -3.337057761744296,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9747061276597694,
+      "lr_corr_degraded": 0.9740376131157698,
+      "lr_corr_candidate": 0.9747235974825708,
+      "ild_drift_vs_clean_db": 0.008936754051523055,
+      "band_shape_rms_vs_clean_db": 0.07488444265711128,
+      "phase_coherence_drift_vs_clean": 3.285583111112267e-05,
+      "ipd_error_mean_deg": 0.08817084232014773,
+      "itd_drift_samples": 0.0027411413038902622,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "sharp attacks",
+      "bits": 24,
+      "damaged_samples": 4483,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.317046,
+        "polyphase4_dbtp": -4.312766999100708,
+        "r128_upper_dbtp": -4.314788348678325
+      },
+      "delta_sdr_db": 13.919687344416598,
+      "delta_lr_correlation": 0.000612082319961571,
+      "ffmpeg_tp_dbtp": -4.321928414545301,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.999943500346342,
+      "lr_corr_degraded": 0.9986102832471947,
+      "lr_corr_candidate": 0.9992223655671563,
+      "ild_drift_vs_clean_db": 0.06459884764390811,
+      "band_shape_rms_vs_clean_db": 1.251645385136031,
+      "phase_coherence_drift_vs_clean": 0.00039531868878139864,
+      "ipd_error_mean_deg": 0.5271888760746952,
+      "itd_drift_samples": 0.074616017085041,
+      "pre_echo_rise_db": 0.032527390910819756,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "quiet tail",
+      "bits": 24,
+      "damaged_samples": 4019,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.105875,
+        "polyphase4_dbtp": -4.095306662970118,
+        "r128_upper_dbtp": -4.089351145796915
+      },
+      "delta_sdr_db": 9.29817178540403,
+      "delta_lr_correlation": -0.000493946282621005,
+      "ffmpeg_tp_dbtp": -4.0963082063515195,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9423609747366423,
+      "lr_corr_degraded": 0.9430774338193995,
+      "lr_corr_candidate": 0.9425834875367785,
+      "ild_drift_vs_clean_db": 0.004903203158630465,
+      "band_shape_rms_vs_clean_db": 0.11184791726814712,
+      "phase_coherence_drift_vs_clean": 0.00035642525705004147,
+      "ipd_error_mean_deg": 0.16193423285952305,
+      "itd_drift_samples": 0.0007460103907148009,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": 0.01261467373701923
+    },
+    {
+      "case": "late damage",
+      "bits": 24,
+      "damaged_samples": 13065,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.871818,
+        "polyphase4_dbtp": -3.8662908491108094,
+        "r128_upper_dbtp": -3.8696173183858984
+      },
+      "delta_sdr_db": 12.12974647822007,
+      "delta_lr_correlation": 0.00034584600610876315,
+      "ffmpeg_tp_dbtp": -3.8764005203222562,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9724638685468316,
+      "lr_corr_degraded": 0.9723948634528575,
+      "lr_corr_candidate": 0.9727407094589663,
+      "ild_drift_vs_clean_db": 0.012720037528669126,
+      "band_shape_rms_vs_clean_db": 0.3553534266772155,
+      "phase_coherence_drift_vs_clean": 0.0003945193182021134,
+      "ipd_error_mean_deg": 0.16415813557121225,
+      "itd_drift_samples": 9.545400598492439e-05,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "negative polarity",
+      "bits": 24,
+      "damaged_samples": 4960,
+      "repaired": true,
+      "pcm_identical": false,
+      "peak_meters": {
+        "kaiser8_dbtp": -4.033062,
+        "polyphase4_dbtp": -4.014814703252413,
+        "r128_upper_dbtp": -4.006298181817992
+      },
+      "delta_sdr_db": 7.709616881512964,
+      "delta_lr_correlation": 2.8819315639805332e-05,
+      "ffmpeg_tp_dbtp": -4.013189010928365,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": -1.0,
+      "lr_corr_degraded": -0.999999999999837,
+      "lr_corr_candidate": -0.9999711806841972,
+      "ild_drift_vs_clean_db": 0.003003560525001747,
+      "band_shape_rms_vs_clean_db": 0.41329538636293667,
+      "phase_coherence_drift_vs_clean": 2.2983618822913776e-05,
+      "ipd_error_mean_deg": 0.026154294451733315,
+      "itd_drift_samples": 0.14001574199789957,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "clean stereo",
+      "bits": 24,
+      "damaged_samples": 0,
+      "repaired": false,
+      "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -2.982826,
+        "polyphase4_dbtp": -3.067891677317171,
+        "r128_upper_dbtp": -3.0547179645847105
+      },
+      "delta_sdr_db": null,
+      "delta_lr_correlation": 0.0,
+      "ffmpeg_tp_dbtp": -3.0608934996035213,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9365467474019309,
+      "lr_corr_degraded": 0.9365467474019309,
+      "lr_corr_candidate": 0.9365467474019309,
+      "ild_drift_vs_clean_db": 0.0,
+      "band_shape_rms_vs_clean_db": 0.0,
+      "phase_coherence_drift_vs_clean": 0.0,
+      "ipd_error_mean_deg": 3.0374312436733144e-16,
+      "itd_drift_samples": 0.0,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "percussion",
+      "bits": 16,
+      "damaged_samples": 0,
+      "repaired": false,
+      "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -3.298069,
+        "polyphase4_dbtp": -3.29347140678495,
+        "r128_upper_dbtp": -3.292530950599824
+      },
+      "delta_sdr_db": null,
+      "delta_lr_correlation": 0.0,
+      "ffmpeg_tp_dbtp": -3.2988779655976748,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9347654125671467,
+      "lr_corr_degraded": 0.9347654125671467,
+      "lr_corr_candidate": 0.9347654125671467,
+      "ild_drift_vs_clean_db": 0.0,
+      "band_shape_rms_vs_clean_db": 0.0,
+      "phase_coherence_drift_vs_clean": 0.0,
+      "ipd_error_mean_deg": 1.7254097135898753e-16,
+      "itd_drift_samples": 0.0,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "intentional saturation",
+      "bits": 16,
+      "damaged_samples": 0,
+      "repaired": false,
+      "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -2.027363,
+        "polyphase4_dbtp": -2.326916286630661,
+        "r128_upper_dbtp": -2.2758275166500503
+      },
+      "delta_sdr_db": null,
+      "delta_lr_correlation": 0.0,
+      "ffmpeg_tp_dbtp": -2.281473203971379,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9366323867588702,
+      "lr_corr_degraded": 0.9366323867588702,
+      "lr_corr_candidate": 0.9366323867588702,
+      "ild_drift_vs_clean_db": 0.0,
+      "band_shape_rms_vs_clean_db": 0.0,
+      "phase_coherence_drift_vs_clean": 0.0,
+      "ipd_error_mean_deg": 3.572940071005155e-16,
+      "itd_drift_samples": 0.0,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    },
+    {
+      "case": "soft limiter",
+      "bits": 24,
+      "damaged_samples": 0,
+      "repaired": false,
+      "pcm_identical": true,
+      "peak_meters": {
+        "kaiser8_dbtp": -5.859805,
+        "polyphase4_dbtp": -5.863512652620193,
+        "r128_upper_dbtp": -5.857116233151097
+      },
+      "delta_sdr_db": null,
+      "delta_lr_correlation": 0.0,
+      "ffmpeg_tp_dbtp": -5.865644353264825,
+      "delivery_gates": {
+        "passed": true,
+        "violations": []
+      },
+      "lr_corr_clean": 0.9342883684412872,
+      "lr_corr_degraded": 0.9342883684412872,
+      "lr_corr_candidate": 0.9342883684412872,
+      "ild_drift_vs_clean_db": 0.0,
+      "band_shape_rms_vs_clean_db": 0.0,
+      "phase_coherence_drift_vs_clean": 0.0,
+      "ipd_error_mean_deg": 2.902674751264771e-16,
+      "itd_drift_samples": 0.0,
+      "pre_echo_rise_db": 0.0,
+      "quiet_tail_rms_drift_db": null
+    }
+  ]
+}

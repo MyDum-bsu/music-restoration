@@ -18,6 +18,8 @@ from rnext.dsp.declip_methods import _enforce_consistency, _rate_scaled_frame, _
 from rnext.dsp.sparse import ReconstructionRejected
 
 ENGINE = "multiscale_v4"
+DEFAULT_ITERATIONS = 400
+EXTENDED_ITERATIONS = 640
 CEILING = -1.0
 # Permit a few quantization steps and a small discrepancy between TP meters.
 DELIVERY_TARGET = -1.06
@@ -140,7 +142,7 @@ class ReconstructionBlock:
         return _solve(self.source, self.mask, self.frames, self.iterations)
 
 
-def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0, execute=None):
+def multiscale_declip(x, sr, mask, *, iterations=DEFAULT_ITERATIONS, block_seconds=9.0, execute=None):
     """Return pre-gain PCM and metadata. Blocks overlap with complementary weights."""
     _validate_inputs(x, sr, mask)
     if type(iterations) is not int or iterations < 1 or not np.isfinite(block_seconds) or block_seconds <= 0:
@@ -174,7 +176,7 @@ def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0, execute
                "reliable_samples_preserved": True}
 
 
-def propose(x, sr, *, bits=24, mask=None, execute=None):
+def propose(x, sr, *, bits=24, mask=None, execute=None, iterations=DEFAULT_ITERATIONS):
     """Return PCM before headroom, a blind mask and a JSON-ready decision."""
     if mask is None:
         mask, diagnosis = detect_supported_clip(x, sr, bits)
@@ -185,7 +187,7 @@ def propose(x, sr, *, bits=24, mask=None, execute=None):
     if not mask.any():
         return x.copy(), mask, {**report, "status": "kept_original", "reason": "no_hard_clip"}
     try:
-        y, info = multiscale_declip(x, sr, mask, execute=execute)
+        y, info = multiscale_declip(x, sr, mask, execute=execute, iterations=iterations)
         if not np.array_equal(y[~mask], x[~mask]):
             raise ReconstructionRejected("reliable samples changed")
         if np.max(abs(y)) > 8 * np.max(abs(x)):

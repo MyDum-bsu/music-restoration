@@ -30,7 +30,9 @@ Use `--require-metadata` to hold publication when a verified cover of at least
 
 The default runs CPU restoration and sends only changed candidates and their
 original excerpts (up to 15 seconds each) to the native critic, capped at $2 per job.
-Honor lower caps with `--qa-budget-usd`. Use `--colab-cu N` only for a
+Honor lower caps with `--qa-budget-usd`. For a requested longer CPU solve,
+`--extended-declip` raises the budget from 400 to 640 iterations per damaged
+block. Use `--colab-cu N` only for a
 budgeted GPU run (one T4, 4–10 CU). For a disconnected local job use
 `--offline` and `mr doctor --offline`. Its mock provides no listening evidence.
 

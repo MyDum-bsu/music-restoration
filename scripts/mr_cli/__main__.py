@@ -35,6 +35,8 @@ def _parser():
                      help="per-job native listening cap in USD, maximum and default 2")
     add.add_argument("--colab-cu", type=_micro, default=0, metavar="CU",
                      help="allow one T4 session with a 4 to 10 CU cap, default CPU only")
+    add.add_argument("--extended-declip", action="store_true",
+                     help="use 640 CPU iterations per damaged block instead of 400")
     add.add_argument("--allow-clean-trim", action="store_true",
                      help="authorize shared attenuation of protected tracks to meet -1 dBTP")
     add.add_argument("--require-metadata", action="store_true",
@@ -73,6 +75,7 @@ def _request(args):
     return Request(name, str(dest), sources=roots, library=library, offline=args.offline,
                    tracker=args.tracker, drive=not (args.offline or args.no_drive), phone=args.phone,
                    usd_micro=0 if args.offline else args.qa_budget_usd, cu_micro=args.colab_cu,
+                   extended_declip=args.extended_declip,
                    allow_clean_trim=args.allow_clean_trim, require_metadata=args.require_metadata)
 
 

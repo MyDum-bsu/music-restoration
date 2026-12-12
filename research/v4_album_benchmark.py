@@ -19,6 +19,7 @@ from research.bench_declipping import _digest, _read, reconstruction_metrics
 from rnext.album.pipeline import Request, process
 from rnext.album.quality import decode
 from rnext.album.store import State, inventory
+from rnext.dsp.mastering import DEFAULT_ITERATIONS, EXTENDED_ITERATIONS
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs/validation"
@@ -58,7 +59,7 @@ def _albums(manifest):
     return groups
 
 
-def _run(state, out, label, cases):
+def _run(state, out, label, cases, extended_declip):
     src, dest = out / "inputs" / label, out / "releases" / label
     src.mkdir(parents=True, exist_ok=True)
     for i, case in enumerate(cases, 1):
@@ -70,7 +71,7 @@ def _run(state, out, label, cases):
         if _digest(dst) != case["degraded"]["sha256"]:
             raise ValueError("fixture changed")
     request = Request(f"SQAM - {label}", str(dest), sources=(str(src),), offline=True,
-                      drive=False, usd_micro=0)
+                      drive=False, usd_micro=0, extended_declip=extended_declip)
     result = process(state, request, progress=lambda stage, job: print(label, stage, flush=True))
     if any(result["spend_or_reserved_micro"].values()):
         raise ValueError("unexpected external cost")
@@ -82,10 +83,13 @@ def _run(state, out, label, cases):
         raise ValueError("published checksums differ")
     if report["new_edge_clicks"] or report["max_tp_dbtp"] > -1 or len(report["boundaries"]) != 9:
         raise ValueError("album delivery failed")
+    iterations = EXTENDED_ITERATIONS if extended_declip else DEFAULT_ITERATIONS
+    if any(t["accepted"] and t["proposal"]["repair"]["iterations"] != iterations for t in report["tracks"]):
+        raise ValueError("unexpected reconstruction schedule")
     return report, sorted(dest.glob("*.flac"))
 
 
-def validate(manifest, out):
+def validate(manifest, out, extended_declip=False):
     """Run four isolated offline albums. Verify the files, channel count, alignment and decisions."""
     out = out.resolve()
     groups = _albums(manifest)
@@ -93,7 +97,7 @@ def validate(manifest, out):
     albums, rows, clean = {}, [], {}
     with State(out / "state") as state:
         for label, cases in groups.items():
-            report, paths = _run(state, out, label, cases)
+            report, paths = _run(state, out, label, cases, extended_declip)
             albums[label] = {
                 "accepted": sum(t["accepted"] for t in report["tracks"]),
                 "bit_exact_pcm": sum(t["qc"]["bit_exact_pcm"] for t in report["tracks"]),
@@ -159,4 +163,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=ROOT / "data/declipping/benchmark-manifest.json")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--extended-declip", action="store_true")
     print(json.dumps(validate(**vars(parser.parse_args())), indent=2))

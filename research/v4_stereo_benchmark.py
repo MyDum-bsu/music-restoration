@@ -59,7 +59,7 @@ def cases():
         yield label, spec["bits"], clean*.72, degraded*.72, mask
 
 
-def validate(out):
+def validate(out, extended_declip=False):
     out = out.resolve()
     inputs, release = out / "sources", out / "release"
     inputs.mkdir(parents=True, exist_ok=True)
@@ -69,7 +69,7 @@ def validate(out):
         temp.replace(inputs / f"{i:03d}.wav")
     with State(out / "state") as state:
         request = Request("Stereo - Safety", str(release), sources=(str(inputs),), offline=True,
-                          drive=False, usd_micro=0)
+                          drive=False, usd_micro=0, extended_declip=extended_declip)
         result = process(state, request, progress=lambda stage, job: print(stage, flush=True))
     report = json.loads((release / "report.json").read_text())
     summary = {"listening": "offline_mock", "sample_rate": RATE, "seconds_per_track": DURATION,
@@ -117,4 +117,5 @@ def validate(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
-    print(json.dumps(validate(parser.parse_args().out), indent=2, allow_nan=False))
+    parser.add_argument("--extended-declip", action="store_true")
+    print(json.dumps(validate(**vars(parser.parse_args())), indent=2, allow_nan=False))

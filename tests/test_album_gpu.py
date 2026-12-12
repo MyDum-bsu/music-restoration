@@ -62,14 +62,21 @@ def test_stable_neural_advantage_needs_consistent_block_evidence(monkeypatch):
     info = {"validated": True, "level": .5, "clipped_samples_detected": 200,
             "validation_samples": int(score.sum()), "validation_mse_ratio": .25}
     args = (x, mask, 44100, "worker.flac", {"neural_declip": info}, 0.)
-    monkeypatch.setattr(quality, "multiscale_declip", lambda x, *args: (x, {}))
+    budgets = []
+
+    def proxy(x, *args, iterations):
+        budgets.append(iterations)
+        return x, {}
+
+    monkeypatch.setattr(quality, "multiscale_declip", proxy)
     monkeypatch.setattr(quality, "decode", lambda path: (x + mask*.125, 44100))
     for invalid in ([], (errors * .5).tolist(), [-1.] * 16):
         info["validation_block_sse"] = invalid
         y, decision = quality._select_learned(*args)
         assert y is None and decision["reason"] == "unstable_validation_advantage"
     info["validation_block_sse"] = errors.tolist()
-    y, decision = quality._select_learned(*args)
+    y, decision = quality._select_learned(*args, iterations=640)
+    assert budgets == [400, 400, 400, 640]
     assert decision["selection"] == "neural"
     np.testing.assert_array_equal(y[~mask], x[~mask])
     assert np.all(y[mask] == .625)
