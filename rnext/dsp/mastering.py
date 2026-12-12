@@ -7,6 +7,8 @@ No reference waveforms, file names, training corpus or online models are used.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 from scipy import fft
 
@@ -75,7 +77,21 @@ def _solve(source, mask, frames, iterations):
     return result
 
 
-def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0):
+@dataclass(frozen=True, eq=False)
+class ReconstructionBlock:
+    """One independent channel section before the deterministic overlap blend."""
+    channel: int
+    start: int
+    source: np.ndarray
+    mask: np.ndarray
+    frames: tuple[int, ...]
+    iterations: int
+
+    def solve(self):
+        return _solve(self.source, self.mask, self.frames, self.iterations)
+
+
+def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0, execute=None):
     """Return pre-gain PCM and metadata. Blocks overlap with complementary weights."""
     _validate_inputs(x, sr, mask)
     if type(iterations) is not int or iterations < 1 or not np.isfinite(block_seconds) or block_seconds <= 0:
@@ -94,7 +110,8 @@ def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0):
             if not local.any():
                 continue
             source = x[section, channel]
-            candidate = _solve(source, local, frames, iterations)
+            part = ReconstructionBlock(channel, start, source, local, frames, iterations)
+            candidate = part.solve() if execute is None else execute(part)
             if start:
                 n = min(overlap, len(candidate))
                 weight = np.sin(np.linspace(0., np.pi/2, n))**2
@@ -108,7 +125,7 @@ def multiscale_declip(x, sr, mask, *, iterations=400, block_seconds=9.0):
                "reliable_samples_preserved": True}
 
 
-def propose(x, sr, *, bits=24, mask=None):
+def propose(x, sr, *, bits=24, mask=None, execute=None):
     """Return PCM before headroom, a blind mask and a JSON-ready decision."""
     if mask is None:
         mask, diagnosis = detect_hard_clip_v2(x, sr, bits=bits)
@@ -119,7 +136,7 @@ def propose(x, sr, *, bits=24, mask=None):
     if not mask.any():
         return x.copy(), mask, {**report, "status": "kept_original", "reason": "no_hard_clip"}
     try:
-        y, info = multiscale_declip(x, sr, mask)
+        y, info = multiscale_declip(x, sr, mask, execute=execute)
         if not np.array_equal(y[~mask], x[~mask]):
             raise ReconstructionRejected("reliable samples changed")
         if np.max(abs(y)) > 8 * np.max(abs(x)):

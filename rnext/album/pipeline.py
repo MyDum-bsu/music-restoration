@@ -13,6 +13,7 @@ import numpy as np
 
 from rnext import cue
 from rnext.album import delivery, masters, metadata, peaks, quality, report, sources
+from rnext.album.blocks import checkpoint_solver
 from rnext.album.critic import MAX_USD_MICRO, NativeCritic, OfflineCritic
 from rnext.album.gpu import recover_interrupted, run_neural
 from rnext.album.store import STAGES, State, inventory
@@ -319,7 +320,8 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
                     i > 0, i+1 < len(tracks), protect]
             t["proposal"] = state.step(job, RESTORE, t["id"], deps, lambda out: quality.tune(
                 t["source"], t["diagnosis"], out, left=i > 0, right=i+1 < len(tracks),
-                preserve_gain=protect and not request.allow_clean_trim, gpu=gpu_data))
+                preserve_gain=protect and not request.allow_clean_trim, gpu=gpu_data,
+                execute=checkpoint_solver(state, job, t["id"])))
         notify(QA, job)
         if critic is None:
             critic = OfflineCritic() if request.offline else NativeCritic(state, job, request.usd_micro)

@@ -199,7 +199,8 @@ def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
     return y.astype(x.dtype), {**audit, "selection": "neural"}
 
 
-def tune(path, diagnosis, dest, *, left=False, right=False, preserve_gain=False, gpu=None):
+def tune(path, diagnosis, dest, *, left=False, right=False, preserve_gain=False, gpu=None,
+         execute=None):
     """Generate at most one deliverable proposal. An invalid result automatically abstains."""
     p = diagnosis.data
     if p["evidence"] == "preserve":
@@ -214,7 +215,7 @@ def tune(path, diagnosis, dest, *, left=False, right=False, preserve_gain=False,
         except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
             audit = {"selection": "cpu", "reason": "unusable_gpu_candidate", "error": type(exc).__name__}
     if y is None:
-        y, _, decision = propose(x, sr, bits=p["bits"], mask=mask)
+        y, _, decision = propose(x, sr, bits=p["bits"], mask=mask, execute=execute)
     else:
         decision = {"status": "processed_candidate", "repair": {"method": "self_supervised_conv1d"}}
     if audit:
