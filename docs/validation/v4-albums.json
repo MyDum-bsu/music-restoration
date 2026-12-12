@@ -1,0 +1,82 @@
+{
+  "listening": "offline_mock",
+  "albums": {
+    "clean": {
+      "accepted": 0,
+      "bit_exact_pcm": 10,
+      "max_tp_dbtp": -3.8145292504884565,
+      "album_gain_db": 0.0,
+      "arc_drift_lu": 0.0,
+      "boundaries": 9,
+      "new_edge_clicks": 0,
+      "max_derivative_error": 0.0,
+      "ffmpeg_peak_dbtp": -3.8222826528037572
+    },
+    "07": {
+      "accepted": 10,
+      "bit_exact_pcm": 0,
+      "max_tp_dbtp": -7.377290387332299,
+      "album_gain_db": 0.0,
+      "arc_drift_lu": 5.089613599906784e-05,
+      "boundaries": 9,
+      "new_edge_clicks": 0,
+      "max_derivative_error": 0.0,
+      "ffmpeg_peak_dbtp": -7.37112461973656
+    },
+    "15": {
+      "accepted": 10,
+      "bit_exact_pcm": 0,
+      "max_tp_dbtp": -4.572363025251497,
+      "album_gain_db": 0.0,
+      "arc_drift_lu": 9.272493798562209e-06,
+      "boundaries": 9,
+      "new_edge_clicks": 0,
+      "max_derivative_error": 0.0,
+      "ffmpeg_peak_dbtp": -4.568250382374893
+    },
+    "20": {
+      "accepted": 10,
+      "bit_exact_pcm": 0,
+      "max_tp_dbtp": -4.084542861512331,
+      "album_gain_db": 0.0,
+      "arc_drift_lu": 3.506721693469217e-06,
+      "boundaries": 9,
+      "new_edge_clicks": 0,
+      "max_derivative_error": 0.0,
+      "ffmpeg_peak_dbtp": -4.082399653118496
+    }
+  },
+  "damaged": {
+    "n": 30,
+    "median_delta_sdr_db": 19.363640097488467,
+    "minimum_delta_sdr_db": 7.253585026793868,
+    "mean_delta_sdr_db": 19.82411488416819,
+    "wins": {
+      "baseline": 30,
+      "aspade": 30,
+      "SS_PEW": 25
+    }
+  },
+  "original_seven": {
+    "n": 7,
+    "median_delta_sdr_db": 22.47934057911745,
+    "minimum_delta_sdr_db": 9.66884365800048,
+    "mean_delta_sdr_db": 20.163586982243874,
+    "wins": {
+      "baseline": 7,
+      "aspade": 7,
+      "SS_PEW": 6
+    }
+  },
+  "all_holdout_levels": {
+    "n": 21,
+    "median_delta_sdr_db": 17.286821393680118,
+    "minimum_delta_sdr_db": 7.253585026793868,
+    "mean_delta_sdr_db": 19.128356829677916,
+    "wins": {
+      "baseline": 21,
+      "aspade": 21,
+      "SS_PEW": 17
+    }
+  }
+}

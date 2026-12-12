@@ -10,6 +10,7 @@ from rnext.album.pcm import decode
 from rnext.album.critic import worst_delta_pair
 from rnext.cloud.colab_worker import write_flac24
 from rnext.dsp.album_profiler import analyze_track, dynamics_metrics, integrated_lufs
+from rnext.dsp.clip_detector import detect_hard_clip_v2
 from rnext.dsp.contour import true_peak_dbfs
 from rnext.dsp.mastering import CEILING, DELIVERY_TARGET, multiscale_declip, propose
 from rnext.dsp.neural import validation_clip
@@ -35,10 +36,54 @@ def persistent_dc(x, sr):
     return np.where((abs(median) >= .01) & (spread < abs(median)*.25), median, 0.).tolist()
 
 
+def _extend_plateaus(x, sr, bits, mask):
+    """Catch a level change inside a long detection window.
+
+    Earlier undamaged peaks above a later clipping threshold can hide the
+    onset of flat-topping. A shorter window must independently confirm
+    the same channel, polarity and plateau level. It can never initiate
+    processing on a clean recording or mark an unsupported channel.
+    """
+    if not mask.any() or len(x) < sr:
+        return mask
+    result = mask.copy()
+    for c in range(x.shape[1]):
+        known = mask[:, c]
+        if not known.any():
+            continue
+        samples = x[:, c]
+        possible = np.zeros(len(samples), dtype=bool)
+        for sign in (-1, 1):
+            v = samples * sign
+            peaks = v[known & (v > 0)]
+            if len(peaks) < 16:
+                continue
+            level = float(np.median(peaks))
+            tol = 3 * max(2.**(1-bits), level*1e-7)
+            if v.max() <= level + 8*tol or np.mean(abs(peaks-level) <= tol) < .90:
+                continue
+            near = (abs(v - level) <= tol) & ~known
+            if np.count_nonzero(near[1:] & near[:-1]) >= 8:
+                possible |= near
+        if possible.any():
+            local, _ = detect_hard_clip_v2(x[:, c:c+1], sr, bits=bits, window_s=.5, hop_s=.125)
+            result[:, c] |= local[:, 0] & possible
+    return result
+
+
 def diagnose(path, bits, dest):
     """Persist the exact blind mask separately from the human-readable diagnosis."""
     x, sr = decode(path)
     profile, mask = analyze_track(x, sr, bits)
+    initial = int(mask.sum())
+    mask = _extend_plateaus(x, sr, bits, mask)
+    if mask.sum() > initial:
+        profile["additional_plateau_samples"] = int(mask.sum()) - initial
+        pair = mask[1:] & mask[:-1] & (np.signbit(x[1:]) == np.signbit(x[:-1]))
+        flat = np.zeros_like(mask)
+        flat[:-1] = pair
+        flat[1:] |= pair
+        profile["plateau_density"] = float(flat.mean())
     if not np.isfinite(profile["dr"]):
         profile["dr"] = None  # A silent channel can make TT DR undefined.
     np.packbits(mask).tofile(dest / "clip.mask")
@@ -109,6 +154,8 @@ def _select_learned(x, mask, sr, gpu_file, gpu_row, gain_db):
     info = gpu_row["neural_declip"]
     if not info.get("validated"):
         return None, {"selection": "cpu", "reason": info.get("reason", "unvalidated")}
+    if info.get("clipped_samples_detected") != int(mask.sum()):
+        return None, {"selection": "cpu", "reason": "repair_mask_mismatch"}
     target, test, score, _ = validation_clip(x, mask, info["level"])
     if score.sum() < 64 or score.sum() != info["validation_samples"]:
         return None, {"selection": "cpu", "reason": "validation_mask_mismatch"}
@@ -190,6 +237,8 @@ def listen(path, track, proposal, critic, dest):
         pair = worst_delta_pair(x, y, sr)
     except ValueError:
         return {"accepted": False, "status": "unmatchable"}
+    if pair.a == pair.b:
+        return {"accepted": False, "status": "identical_excerpts", "excerpt": pair.info}
     decision = critic.listen(track, pair)
     if decision.get("accepted"):
         (dest / "original.wav").write_bytes(pair.a)

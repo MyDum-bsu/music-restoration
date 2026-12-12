@@ -49,6 +49,39 @@ def pcm(path):
         return wav.readframes(wav.getnframes())
 
 
+def test_ten_clean_stereo_masters_retain_every_sample_after_delivery(tmp_path):
+    """Exercise the entire path with native, percussive, quiet and inverted controls."""
+    src, dest = tmp_path / "masters", tmp_path / "published"
+    src.mkdir()
+    expected = []
+    for i in range(10):
+        x = _clean_music_signal(3970+i, RATE, 1.25, percussive=i % 2 == 1, quiet_tail=i == 4)
+        if i == 7:
+            x[:, 1] = -x[:, 0]
+        if i == 9:
+            x[:, 1] = 0
+        q = np.rint(x * (3000 + 1500*i)).astype("<i2")
+        expected.append(q)
+        wavfile.write(src / f"{i+1:02d} - Study {i+1}.wav", RATE, q)
+
+    class NoRequests:
+        def listen(self, *args):
+            pytest.fail("clean audio sent to a critic")
+
+    with State(tmp_path / "state") as state:
+        result = process(state, offline(src, dest), critic=NoRequests())
+    doc = json.loads((dest / "report.json").read_text())
+    assert result["processed"] == 0 and result["critic_status"] == {"no_candidate": 10}
+    assert result["max_tp_dbtp"] <= -1 and result["new_edge_clicks"] == 0
+    assert result["album_gain_db"] == 0 and result["arc_drift_lu"] == 0
+    assert len(doc["boundaries"]) == 9
+    for path, original, row in zip(sorted(dest.glob("*.flac")), expected, doc["tracks"], strict=True):
+        pcm_out, rate = quality.decode(path)
+        assert row["diagnosis"]["evidence"] == "preserve" and row["qc"]["bit_exact_pcm"]
+        assert rate == RATE and row["qc"]["max_error"] == 0
+        np.testing.assert_array_equal(pcm_out, original / 32768.)
+
+
 def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
     src, dest = tmp_path / "inbox", tmp_path / "out"
     clean = _clean_music_signal(9247, RATE, 9, percussive=True) * .74
@@ -66,6 +99,8 @@ def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
         result = process(state, request, progress=lambda stage, _: order.append(stage))
         assert order == list(STAGES)
         assert result["tracks"] == 3 and result["processed"] == 2
+        assert result["critic_status"] == {"offline_mock": 2, "no_candidate": 1}
+        assert result["exposure_micro"] == {"USD": 0, "CU": 0} and result["new_edge_clicks"] == 0
         assert result["synced"] == 3 and result["spend_or_reserved_micro"] == {"USD": 0, "CU": 0}
         assert result["cover"]["width"] == 1200 and result["cover"]["height"] == 1100
         assert inventory(src) == original
@@ -247,3 +282,19 @@ def test_phase_inversion_and_stereo_collapse_rejected():
     p.update(correlation=quality.correlation(x))
     y = np.repeat(x[:, :1], 2, axis=1)
     assert "phase_correlation" in quality._limits(x, y, RATE, p, preserve_gain=False)[0]
+
+
+def test_late_plateau_needs_independent_support_on_same_channel_and_polarity():
+    t = np.arange(4*RATE) / RATE
+    wave = .59*np.sin(2*np.pi*359*t)+.14*np.sin(2*np.pi*1237*t)
+    x = np.column_stack([wave, -wave]).astype("f")
+    true_clip = (t >= 1.2) & (abs(wave) > .43)
+    x[true_clip, 0] = np.sign(wave[true_clip]) * .43
+    initial = quality.detect_hard_clip_v2(x, RATE, bits=24)[0]
+    update = quality._extend_plateaus(x, RATE, 24, initial)
+    assert initial.any() and update.sum() > initial.sum()
+    assert not update[:, 1].any() and not update[~true_clip, 0].any()
+    assert update[:, 0].sum() > .95*true_clip.sum()
+    only_pos = initial & (x > 0)
+    assert not quality._extend_plateaus(x, RATE, 24, only_pos)[x < 0].any()
+    assert not quality._extend_plateaus(x, RATE, 24, np.zeros_like(initial)).any()
