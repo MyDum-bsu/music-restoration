@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="338" viewBox="0 0 1120 338" role="img" aria-labelledby="title desc">
+  <title id="title">Music Restoration v4 album pipeline</title>
+  <desc id="desc">Select an edition, reconstruct damaged peaks, check local measurements and request native listening. The checkpoint gate retains the original on a veto and holds publication on failed QA. The verified release includes a blind ABX report for optional scoring.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", sans-serif }
+    .label { font-size: 20px; font-weight: bold }
+    .note { font-size: 16px; fill: #bac5d4 }
+    .mono { font: bold 15px "DejaVu Sans Mono", monospace; letter-spacing: 1.5px }
+    .signal { stroke: #58c4dd }
+    .review { stroke: #f4c44e }
+    .output { stroke: #69d19e }
+  </style>
+  <rect width="1120" height="338" rx="18" fill="#14161b"/>
+  <g class="mono">
+    <text x="30" y="39" fill="#58c4dd">01 / RESTORE</text>
+    <text x="390" y="39" fill="#f4c44e">02 / REVIEW</text>
+    <text x="750" y="39" fill="#69d19e">03 / DELIVER</text>
+  </g>
+  <path d="M30 56H1090M30 233H1090" stroke="#394250"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M158 113h74l-7 -7m7 7-7 7M338 113h74l-7 -7m7 7-7 7M518 113h74l-7 -7m7 7-7 7M698 113h74l-7 -7m7 7-7 7M878 113h74l-7 -7m7 7-7 7" stroke="#8594a9" stroke-width="2"/>
+    <g class="signal" stroke-width="3">
+      <path d="M71 113h9l6 -19h17l11 38h17l6 -19h12"/>
+      <path d="M251 113h9l6 -19q9 -32 17 0l11 38q9 32 17 0l6 -19h12"/>
+      <path d="M266 94h17m11 38h17" stroke-dasharray="2 5" stroke-width="2" stroke="#8594a9"/>
+    </g>
+    <g class="review" stroke-width="3">
+      <path d="M441 121v-11a29 29 0 0 1 58 0v11M441 115q0 -5 5 -5h7v25h-7q-5 0 -5 -5zM499 115q0 -5 -5 -5h-7v25h7q5 0 5 -5zM463 116v10m7 -16v22m7 -16v10"/>
+      <path d="M650 80l33 33-33 33-33 -33z" fill="#312a1c"/>
+      <path d="M637 113l9 9 17 -19"/>
+    </g>
+    <g class="output" stroke-width="3">
+      <path d="M799 96h9c16 0 27 34 43 34h10l-8 -8m8 8-8 8M799 130h9q6 0 14 -9m16 -16q7 -9 13 -9h10l-8 -8m8 8-8 8"/>
+      <circle cx="1010" cy="113" r="30"/>
+      <circle cx="1010" cy="113" r="8"/>
+      <path d="M989 113a21 21 0 0 1 21 -21m0 42a21 21 0 0 0 21 -21"/>
+    </g>
+  </g>
+  <g text-anchor="middle">
+    <g class="label" fill="#ece8df">
+      <text x="110" y="177">Source</text>
+      <text x="290" y="177">DSP repair</text>
+      <text x="470" y="177">Audio-QA</text>
+      <text x="650" y="177">Veto gate</text>
+      <text x="830" y="177">Blind ABX</text>
+      <text x="1010" y="177">Release</text>
+    </g>
+    <g class="note">
+      <text x="110" y="204">Rank editions</text>
+      <text x="290" y="204">Rebuild peaks</text>
+      <text x="470" y="204">Local + native</text>
+      <text x="650" y="204">Checkpoint</text>
+      <text x="830" y="204">Build report</text>
+      <text x="1010" y="204">Verify FLACs</text>
+    </g>
+  </g>
+  <g class="mono">
+    <text x="30" y="267" fill="#f4c44e">PSYCHOACOUSTIC CHECKS</text>
+    <text x="390" y="267" fill="#f4c44e">NATIVE CRITIC</text>
+    <text x="750" y="267" fill="#f4c44e">CHECKPOINT RECOVERY</text>
+  </g>
+  <g class="note">
+    <text x="30" y="299">Level, spikes and stereo image</text>
+    <text x="390" y="299">Flag or unsure → keep source</text>
+    <text x="750" y="299">QA error → hold until resume</text>
+  </g>
+</svg>

@@ -1,193 +1,101 @@
-# music-restoration
+# Music Restoration v4
 
-Agent skills and CLI tools for sourcing, measuring, restoring and delivering a
-music library. The v4 workflow ranks editions, restores diagnosed defects,
-checks decoded FLACs, embeds metadata and publishes a verified release.
-
-## Add an album
-
-After setup, run `mr doctor` on a new worker. Add an album from the configured
-inbox or private Drive intake with one command.
+Restore clipped peaks in lossless albums, preserve clean tracks and verify the audio that listeners actually receive. One command ranks editions, repairs diagnosed defects, checks the decoded FLACs and publishes a tagged release with a listening report.
 
 ```bash
 mr add-album "Artist - Album"
 ```
 
-This uses CPU restoration, native excerpt checks with a $2 per-job limit,
-local delivery and the configured 30 TB `gdrive:` remote. For local testing
-use `./mr add-album "Artist - Album" --source ./input --offline --out ./release`.
-Offline listening is a mock. Use `mr status` and `mr resume JOB` after interruption.
-The [add-album skill](skills/add-album/SKILL.md) explains GPU, tracker and phone
-options. The [cutover report](docs/MR_V4_CUTOVER.md) gives the measured results,
-limits and reproduction steps.
+This command uses configured intake and can send audio excerpts for paid review and publish to private Drive. [Start offline](#start-offline) to keep everything local.
 
-## See the processing
+![Source selection, DSP repair, local checks and native Audio-QA, a resumable veto gate, blind ABX report and verified release](docs/assets/restoration-v4-pipeline.svg)
 
-A report for **“Lift Somebody Up”**: the source in copper, processed output in
-gold. Waveform, spectrograms, average spectrum and local dynamics share one page.
+## What v4 changed
 
-![Lift Somebody Up: original and processed waveform, spectra and local dynamics](docs/spectra/10_Lift_Somebody_Up.png)
+**+9.7 dB over the previous baseline** on seven clipped recordings at 15 dB input SDR. **10/10 clean controls** kept every decoded sample, with zero repairs and zero album gain. Tags and container bytes can change.
 
-The animation flips between the original and processed spectrograms:
+The table shows median improvement in waveform signal-to-distortion ratio (SDR) over the clipped input, in dB. Higher values mean closer agreement with the clean reference after level alignment. The headline is the difference between two medians, 22.479 − 12.752 = 9.727 dB.
 
-![Animated original and processed spectrogram comparison](docs/spectra/10_Lift_Somebody_Up.gif)
+| Offline reconstruction | Cases | Baseline `cd2233b` | A-SPADE | SS-PEW | v4 decoded FLAC |
+|---|---:|---:|---:|---:|---:|
+| Historical holdout at 15 dB | 7 | 12.752 | 21.367 | 21.318 | **22.479** |
+| Holdout at 7, 15 and 20 dB | 21 | 11.208 | 15.744 | 17.056 | **17.287** |
+| Full corpus at all three levels | 30 | 11.980 | 17.977 | 19.169 | **19.364** |
 
-Both spectrograms use the same color scale. This is a saved dynamics-processing
-example; the current safe runner evaluates each track and may retain its source.
+These overlapping groups come from ten public 44.1 kHz mono recordings with artificial hard clipping. Seven have been used repeatedly as a holdout. The default CPU pipeline beat the baseline and A-SPADE on 30/30 damaged cases and SS-PEW on 25/30. Delivery used **mock listening**. These tests measure reconstruction accuracy. They cannot establish listener preference or predict results on soft limiting or codec damage.
 
-## Manual v3 cloud workflow
+[Benchmark protocol and comparisons](docs/MR_V4_CUTOVER.md#reconstruction) · [Per-track results](docs/validation/v4-album-cases.csv) · [Clean controls and delivery checks](docs/validation/v4-albums.json)
 
-Run on a cloud worker with authenticated `rclone`. Stage numbered FLACs from
-`gdrive:darkfactory-storage/music-restoration/intake/<album>` or a completed,
-authorized `.torrent` into a fresh `$RUN/orig/`; put independent, time-aligned
-editions under `$RUN/masters/<alias>/`. Then tune the album:
+## Start offline
+
+From the checkout on a POSIX system with Python 3.10+, FFmpeg and ffprobe, install the CLI and check dependencies. See [setup](docs/setup.md) for system packages and optional skills.
 
 ```bash
-python3 scripts/agent_tune.py --src "$RUN/orig" --out "$RUN/tuned" --workers 2 --rounds 3
-```
-
-Inspect `tuned/tuning.json` (climax trials and rollbacks), `best_recipe.json`
-and the full 24-bit FLACs and encoded QC in `tuned/restored/`. Compare that
-candidate in the Multi-Master Arena, then make a level-matched Blind ABX pack.
-Share only anonymous listening files, not the answer key. Archive and verify
-the run on private Drive before clearing worker scratch. The
-**[v3 tuning playbook](skills/release-restore/references/tuning-playbook.md)**
-has the intake, Arena manifest, ABX and verified-upload commands for both routes.
-`cloud_restore_album.py` provides an untuned cloud baseline; `restore_safe.py`
-remains the conservative local alternative.
-
-![Music restoration pipeline](docs/assets/restoration-pipeline.png)
-
-[How it works and scientific sources — русский разбор](docs/restoration-method-ru.md)
-· [Validation and reproduction](docs/validation/README.md)
-· [Setup](docs/setup.md)
-
-## What is established
-
-- The final controlled matrix improved gain-aligned reconstruction on 30
-  hard-clipped cases: ten recordings at three degradation levels. All ten clean
-  controls were retained unchanged. These are artificial hard-clipping tests,
-  not 30 independent recordings or listener preferences.
-- On the first seven-recording holdout, the frozen sparse prototype improved
-  reconstruction but remained behind precomputed A-SPADE and SS-PEW results.
-  The independent v4 solver improved the median over both references on
-  the same seven cases. See the [paired results](docs/validation/v4-summary.json).
-- Better DR or closer summary metrics do not prove better sound. Superiority
-  to human remasters is not established by current listening data.
-- A FLAC container does not establish lossless ancestry. MP3-derived audio
-  stays lossy-derived after processing or conversion to FLAC.
-
-## Quick start
-
-```bash
-git clone https://github.com/MyDum-bsu/music-restoration.git
-cd music-restoration
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev]"
-./install.sh
+python -m pip install -e '.[dev]'
+mr doctor --offline
+```
+
+Put an authorized lossless edition in `input` and choose a fresh output directory outside the source. Repeat `--source` to compare editions.
+
+```bash
+mr add-album "Artist - Album" --source ./input --offline --out ./release
+```
+
+Offline mode uses local processing and a mock critic. It skips network and device access. To try the report without supplying music, generate a stereo demo instead.
+
+```bash
+python -m research.v4_listening_demo --out out/stereo-studies
+```
+
+## How an album moves through v4
+
+1. **Select a source.** The [album controller](rnext/album/pipeline.py) weighs provenance, clipping and usable dynamic range. It accepts mono or stereo integer lossless audio up to 24 bits at a common sample rate. Spectral screening can misclassify band-limited music.
+2. **Repair only diagnosed defects.** Clipping plateaus or persistent DC bias can trigger an edit. Low dynamic range alone cannot. The [CPU declipper](rnext/dsp/mastering.py) estimates damaged peaks at three time-frequency resolutions while holding reliable samples fixed during reconstruction.
+3. **Check the candidate.** [Local checks](rnext/album/quality.py) test level, spikes and stereo correlation. The [native Audio-QA critic](rnext/album/critic.py) compares level-matched source and candidate excerpts where the change is strongest. A `flag` or `unsure` vetoes the edit and retains the source.
+4. **Verify delivery.** After vetoes, v4 recalculates shared headroom, checks track joins and decodes the tagged FLACs. If preserving protected samples conflicts with the −1 dBTP ceiling, delivery stops. Only `--allow-clean-trim` authorizes shared attenuation of protected tracks.
+5. **Publish and listen.** The release includes `report.json` with per-track decisions and `report.html` with spectra and listening comparisons. Each destination is verified separately. Blind scoring is optional.
+
+## Live Audio-QA and recovery
+
+For a configured inbox or private Drive intake, run `mr doctor` before the first live job. Preflight checks access without spending and cannot confirm available credit.
+
+```bash
 mr doctor
+mr add-album "Artist - Album"
+mr status
+mr resume JOB
 ```
 
-Python 3.10+ and external audio tools are required. The installer prints package
-commands for missing tools, links skills into `~/.agents/skills` and creates a
-local workspace config. `mr doctor` exits 1 for a failed required check.
-Optional services appear separately. Tracker and phone credentials are needed
-only for their stages. See [setup](docs/setup.md) and
-the skill's local-input guidance.
+By default, restoration runs on CPU. Live jobs can query metadata services, upload matched audio pairs for review and publish locally and to private Drive. `--no-drive` skips Drive only. `--qa-budget-usd USD` lowers the **$2 per-job maximum**. A zero cap blocks required listening. Use `--offline` for a mock run.
 
-Symlink installations receive the changed skill when the repository updates.
-Copy installations need `./install.sh --copy` again. Preserve locally edited
-skill copies before replacing them.
+**Live QA fails closed.** A provider error, invalid response or insufficient budget stops publication before tagging. Keep the sources and private [checkpoint state](rnext/album/store.py). Replace `JOB` with the ID from `mr status`, or omit it to resume the latest job. Reuse the same `--work-dir` if specified.
 
-## Local alternative: restore and inspect
+Resume verifies completed work and reuses verdicts, including vetoes. Only explicit resume retries a failed request against the original cap. Repeating `add-album` reuses the failure. Resume cannot replenish an exhausted budget or resend a request whose outcome is unknown after a crash.
+
+**Live evidence, 2026-12-12.** In [three recorded comparisons](docs/validation/v4-live.json), `gpt-6.3-astra` passed the unchanged and reconstructed pairs and flagged the injected metallic tone as `metallic_sheen`. Each pair used 15-second stereo excerpts from generated controls. The public corpus benchmark ran separately. Live Drive writes and physical phone delivery were outside this validation.
+
+## Score a blind comparison
+
+Open the receipt’s `blind_report` link for a repaired release. Compare A and B, identify which matches X, then record preference separately. Choose **Save answers** and score the downloaded JSON with the original private job state.
 
 ```bash
-python3 scripts/audio_measure.py "album/"
-python3 scripts/restore_safe.py --src "album/" --out "out/album-candidate"
+mr score-abx FILE
+# For the generated demo
+mr score-abx FILE --work-dir out/stereo-studies/state
 ```
 
-Input is a FLAC track or directory of FLAC tracks; output must be empty. Native
-mono/stereo channels and sample rate are preserved. Processed candidates are
-encoded as 24-bit FLAC, strictly decoded and checked again. Greater storage bit
-depth does not create source information. Other formats can first be decoded
-to FLAC with their provenance recorded; multichannel conversion is explicit.
+Replace `FILE` with the ballot filename. The scorer checks the private key and X checksums, then reports identification accuracy and preference counts separately. Keep the state directory private. Validation used scripted answers. No human listening study is claimed.
 
-Read **every entry** in `report.json`:
+[Preview the blind ballot](docs/validation/v4-blind.png) · [Preview the mastering report](docs/validation/v4-report.png)
 
-| Status | Meaning |
-|---|---|
-| `processed_candidate` | Accepted processing and encoded QC; listening remains unevaluated |
-| `kept_original` | Byte-for-byte copy; original defects or headroom may remain |
-| `qc_fallback_original` | Processing rejected; source copied with reasons recorded |
-| `error` | No accepted deliverable; CLI exits nonzero |
+## Reproduce and explore
 
-Auto checks hard clipping before dynamics classification. `--mode declip`
-requests repair only; `--mode dynamics` selects the dynamics branch. Quiet/sparse
-and high-DR material normally stays unchanged in auto. See [release-restore](skills/release-restore/SKILL.md)
-for threshold overrides and limitations.
+Run `python -m pytest -q` for the offline suite. The [reproduction guide](docs/MR_V4_CUTOVER.md#reproduce-offline) covers downloading the public corpus once, rendering comparisons and testing recovery.
 
-After checking statuses, finish tags, covers, lyrics and collection delivery:
+- [Album skill](skills/add-album/SKILL.md) and [skill directory](skills/) for intake, metadata and delivery options
+- [Manual tuning and multi-master comparisons](skills/release-restore/references/tuning-playbook.md) for the v3 workflow
+- [Evaluation guide](docs/evaluation.md) and [legacy runner isolation](docs/validation/e9-legacy-isolation-report.md) for earlier experiments
 
-```bash
-python3 scripts/finish_release.py --restored "out/album-candidate" \
-  --source "album/" --dest "collection/album-candidate"
-```
-
-Then evaluate the result against its source:
-
-```bash
-python3 scripts/evaluate_album.py --src "album/" --restored "out/album-candidate" \
-  --out "eval/album-candidate"
-```
-
-This evaluator measures both sides with the same instrument. It checks the
-candidate peak limit first, then compares click-like jumps. DR and loudness are
-descriptive. The resulting `REPORT.md` includes runner statuses, systematic
-shifts and the limits of the metrics. See the [evaluation guide](docs/evaluation.md).
-
-Phone delivery is a separate requested stage; verify device-side hashes.
-Preserve the original source, provenance and processing report.
-
-## Skills
-
-| Skill | Purpose |
-|---|---|
-| `music-care` | Routes music requests |
-| [`add-album`](skills/add-album/SKILL.md) | Adds and resumes a full release using SQLite checkpoints |
-| `release-restore` | Sources, diagnoses, processes or retains, verifies and dresses a release |
-| `audio-measure` | DR, LUFS, true peak, clipping and authenticity clues |
-| `tracker` | Searches, compares and downloads releases |
-| `add-lyrics` | Embeds lyrics into tags |
-| `phone-music` | Audits and maintains a phone library |
-| `split-flac-album` | Splits image+cue into tagged tracks |
-
-Lossless routes include local downloads/rips, trackers, artist/label stores,
-Bandcamp, Qobuz, Presto and CDs. Recording identity, edition and the acquired
-file matter more than container labels. Catalog discovery and purchases are
-distinct states. See [source selection](skills/release-restore/references/sources.md).
-
-## Limitations and research
-
-Repair targets supported repeated hard-clipping plateaus. Soft limiting,
-arbitrary saturation, codec loss and artistic intent remain different problems.
-Sparse repair can be slow; whole-track PCM memory grows with duration. Stereo
-and album-level perceptual evaluation remain open. Keep originals and failures
-visible in batch reports.
-
-`research/` contains reproducible experiments; product `Preserve` modules do not
-import `research/`, `lab/`, `rnext.ml`, `joblib`, `scikit-learn`, or `torch`.
-Legacy runners (`restore_one.py`, `restore_per_track.py`, `release_batch.py`)
-remain preserved for historical reproduction; see the
-[E9 legacy & ML isolation report](docs/validation/e9-legacy-isolation-report.md)
-for the `legacy → Preserve` and `research → Preserve` migration routes.
-Historical spectrograms and DR reports are descriptive examples, not proof that
-missing frequency content was recovered or a human restorer was surpassed.
-
-```bash
-python3 -m pytest tests/ -q
-```
-
-Code and skills: MIT, see [LICENSE](LICENSE). Referenced research code and audio
-retain their own licenses; no external corpus audio or GPL implementation is
-redistributed here.
+Code and skills are [MIT licensed](LICENSE). Referenced research code and audio retain their own licenses.
