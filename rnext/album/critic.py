@@ -181,11 +181,24 @@ class NativeCritic:
 
     def listen(self, track: str, pair: Pair) -> dict:
         try:
-            key = api_key(self.key_path)
             body = _body(pair)
         except (OSError, ValueError, wave.Error, EOFError):
             return {"status": "configuration_or_audio_error", "accepted": False}
         request = fingerprint(body)
+        prior = self.state.answers(self.scope, "USD")
+        if request in prior:
+            return {"accepted": False, **prior[request]}
+        # Do not send the rest of the album into a known authorization or
+        # credit failure. This also works after a restart with no key file.
+        for result in prior.values():
+            if (result.get("status") in {"http_401", "http_403"}
+                    or result.get("provider_type") == "insufficient_quota"
+                    or result.get("provider_code") == "credit_balance_exhausted"):
+                return {"accepted": False, "status": "provider_unavailable", "usd_micro": 0}
+        try:
+            key = api_key(self.key_path)
+        except (OSError, ValueError):
+            return {"status": "configuration_or_audio_error", "accepted": False}
         try:
             cached = self.state.reserve(self.scope, "USD", request, RESERVE_USD_MICRO, self.cap)
         except BudgetExceeded:

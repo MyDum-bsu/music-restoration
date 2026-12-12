@@ -208,3 +208,25 @@ def test_torn_marker_regenerates_only_the_damaged_step(tmp_path):
         state.step(*good)
         state.step(*bad)
         assert len(calls) == 3
+
+
+def test_credit_exhaustion_persists_and_skips_remaining_audio(tmp_path, excerpt):
+    key = key_file(tmp_path)
+    calls = []
+    def refused(url, **kwargs):
+        calls.append(url)
+        return SimpleNamespace(status_code=429, json=lambda: {"error": {
+            "type": "insufficient_quota", "code": "credit_balance_exhausted",
+            "message": "private data must be discarded"}})
+    with State(tmp_path) as state:
+        critic = NativeCritic(state, "job", MAX_USD_MICRO, post=refused, key_path=key)
+        verdict = critic.listen("001", excerpt)
+        assert not verdict["accepted"] and verdict["status"] == "http_429"
+        assert "private" not in json.dumps(verdict)
+    key.unlink()
+    with State(tmp_path) as state:
+        critic = NativeCritic(state, "job", MAX_USD_MICRO, post=refused, key_path=key)
+        assert critic.listen("001", excerpt) == verdict
+        new = critic.listen("002", Pair(excerpt.b, excerpt.a, {}))
+        assert not new["accepted"] and new["status"] == "provider_unavailable"
+        assert state.spent("job", "USD") == RESERVE_USD_MICRO and calls == [RESPONSES]

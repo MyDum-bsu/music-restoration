@@ -254,6 +254,13 @@ class State:
         return self.db.execute("SELECT coalesce(sum(coalesce(used,reserved)),0) FROM ledger "
                                "WHERE scope=? AND currency=?", (scope, currency)).fetchone()[0]
 
+    def answers(self, scope, currency):
+        """Return terminal and uncertain outcomes without acquiring a new reservation."""
+        rows = self.db.execute("SELECT request,result FROM ledger WHERE scope=? AND currency=?",
+                               (scope, currency))
+        return {request: json.loads(raw) if raw else {"status": "unknown_after_interruption"}
+                for request, raw in rows}
+
     def reserve(self, scope: str, currency: str, request: str, maximum: int, cap: int) -> dict | None:
         """Return a prior answer if known. None alone authorizes one new outbound request."""
         if type(cap) is not int or type(maximum) is not int or cap < 0 or maximum <= 0:
