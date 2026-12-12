@@ -119,6 +119,11 @@ def validate_task_options(task, options):
     if task != 'neural_declip':
         raise ValueError(f'unsupported Colab task: {task!r}')
 
+    learned = values.pop('self_supervised', False)
+    if type(learned) is not bool:
+        raise ValueError('self_supervised must be boolean')
+    if learned and set(values) - {'iterations'}:
+        raise ValueError('spectral options cannot be used with self_supervised')
     unknown = sorted(set(values) - set(NEURAL_OPTION_DEFAULTS))
     if unknown:
         raise ValueError(f'unknown neural_declip extra_options: {unknown}')
@@ -139,6 +144,8 @@ def validate_task_options(task, options):
         if type(value) is not int or value not in (1024, 2048, 4096):
             raise ValueError(f'n_fft must be the integer 1024, 2048 or 4096, got {value!r}')
         out['n_fft'] = value
+    if learned:
+        return {'self_supervised': True, 'iterations': out['iterations']}
     return out
 
 
@@ -465,7 +472,14 @@ def _restore_album(task, tracks, scratch, out, F, options=None):
             ref, y, extra = _stem_proposal(mix, sr, model_sr, separate, opts)
         elif task == 'neural_declip':
             ref = mix
-            y, neural_meta = _gpu_spectral_declip(mix, sr, **opts)
+            if opts.get('self_supervised'):
+                from rnext.dsp.neural import self_supervised
+                torch, device = _require_cuda()
+                bits = F.ffprobe_audio(str(path))['bps'] or 24
+                y, neural_meta = self_supervised(mix, sr, torch, device,
+                                                  steps=opts['iterations'] * 10, bits=bits)
+            else:
+                y, neural_meta = _gpu_spectral_declip(mix, sr, **opts)
             extra = {'neural_declip': neural_meta}
         else:
             ref, y, extra = _audiosr_proposal(mix, sr, infer, scratch)

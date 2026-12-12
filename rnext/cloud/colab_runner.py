@@ -411,6 +411,13 @@ def check_active_sessions(
     # Server-side session verification parses stdout only: headless OS keyring
     # warnings on stderr must never affect presence/absence decisions.
     stdout = (getattr(proc, "stdout", "") or "").strip()
+    # The CLI writes version notices to stdout, even for authenticated sessions.
+    # Ignore only these known banners. Any extra assignment still fails closed.
+    notices = ("[colab] A new version of Colab CLI is available:", "[colab] Run 'colab update'",
+               "[colab] To silence this check,", "[colab] You can run 'colab update",
+               "[colab] Run 'uv tool install")
+    stdout = "\n".join(line.strip() for line in stdout.splitlines()
+                       if line.strip() and not line.startswith(notices))
     no_active = bool(re.fullmatch(r'(?:\[colab\]\s*)?No active sessions(?: found on server)?\.?',
                                   stdout, re.IGNORECASE))
     return no_active, stdout

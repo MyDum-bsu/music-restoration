@@ -1,0 +1,91 @@
+"""Exercise the T4 preflight, bounded deadline and per-album reservation with no VM."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from rnext.album import gpu
+from rnext.album.store import State
+from rnext.cloud import colab_runner, colab_worker
+from rnext.dsp.neural import self_supervised
+
+
+def process(text="", rc=0):
+    return SimpleNamespace(returncode=rc, stdout=text, stderr="")
+
+
+def test_cli_notice_does_not_mask_active_sessions():
+    notice = "[colab] A new version of Colab CLI is available: 0.1\n[colab] Run 'colab update' to update.\n"
+    def check(body):
+        return colab_runner.check_active_sessions(colab_bin="/bin/true",
+            runner=lambda *a, **kw: process(notice + body))[0]
+    assert check("[colab] No active sessions found on server.")
+    assert not check("[?] another-user")
+    assert not check("No active sessions\n[?] another-user")
+    assert not check("")
+
+
+def test_neural_clean_bypasses_training_and_spectral_opts():
+    x = np.linspace(-.6, .6, 16000).reshape(-1, 1)
+    y, info = self_supervised(x, 16000, None, None)
+    np.testing.assert_array_equal(x, y)
+    assert not info["validated"] and info["steps"] == 0
+    options = {"self_supervised": True}
+    assert colab_worker.validate_task_options("neural_declip", options)["iterations"] == 12
+    with pytest.raises(ValueError):
+        colab_worker.validate_task_options("neural_declip", dict(options, n_fft=1024))
+
+
+def test_budget_runner_bounds_and_recovers_only_owned_session(tmp_path, monkeypatch):
+    calls = []
+    now = [10.]
+    monkeypatch.setattr(gpu.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(colab_runner, "find_colab_bin", lambda *a: "/bin/true")
+    def fake(cmd, **kwargs):
+        calls.append(cmd)
+        assert kwargs["timeout"] > 0
+        if cmd[-1] == "usage":
+            return process("Usage rate: 2.50/hr\nActive assignments: 1")
+        if cmd[-1] == "sessions":
+            return process("No active sessions" if any("stop" in c for c in calls) else "[mine]")
+        return process()
+    pending = tmp_path / "pending"
+    guard = gpu._BoundedRunner(pending, gpu.MAX_CU_MICRO, fake)
+    base = ["/bin/true", "--config", str(tmp_path / "sessions.json"), "--auth", "adc"]
+    create = [*base, "new", "--session", "mine", "--gpu", "T4"]
+    guard(create)
+    assert guard.rate == 2.5
+    assert json.loads(pending.read_text())["session"] == "mine"
+    with pytest.raises(colab_runner.ColabError, match="only one"):
+        guard(create)
+    now[0] += 730.
+    with pytest.raises(colab_runner.ColabError, match="exhausted"):
+        guard([*base, "exec"])
+    gpu.recover(pending, fake)
+    assert calls[-2] == [*base, "stop", "-s", "mine"]
+    assert not pending.exists()
+
+
+def test_preflight_and_unknown_allocation_no_second_attempt(tmp_path, monkeypatch):
+    monkeypatch.setattr(colab_runner, "resolve_colab_auth", lambda *a: "adc")
+    monkeypatch.setattr(colab_runner, "check_active_sessions", lambda **kw: (True, ""))
+    balance, launches = [1.], []
+    monkeypatch.setattr(colab_runner, "query_compute_units", lambda **kw: balance[0])
+    def fail(config, runner):
+        launches.append(config.gpu)
+        raise colab_runner.ColabError("synthetic")
+    monkeypatch.setattr(colab_runner, "run_colab_job", fail)
+    with State(tmp_path) as store:
+        def run(cap=gpu.MAX_CU_MICRO):
+            return gpu.run_neural(store, "test", Path("in"), Path("out"), cap, lock_root=tmp_path)
+        assert run()["reason"] == "low_balance"
+        assert run(0)["status"] == "cpu"
+        with pytest.raises(ValueError):
+            run(gpu.MAX_CU_MICRO+1)
+        balance[0] = 20
+        assert run()["status"] == "cpu"
+        assert run()["reason"] == "no_second_allocation"
+        assert launches == ["T4"]
+        assert store.spent("test", "CU") == gpu.MAX_CU_MICRO

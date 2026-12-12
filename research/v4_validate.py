@@ -43,16 +43,58 @@ def native(state, *, restoration=False):
     return {"controls": rows, "spent_or_reserved_usd_micro": state.spent(SCOPE, "USD")}
 
 
+def gpu(state):
+    """Submit a clean control and a hard-clipped copy to the same T4 session."""
+    from research.bench_declipping import reconstruction_metrics
+    from rnext.album.gpu import run_neural, MAX_CU_MICRO
+    from rnext.cloud.colab_worker import write_flac24
+    from rnext.features import decode_f32
+
+    src, dst = ROOT / "colab-input", ROOT / "colab-output"
+    src.mkdir(exist_ok=True)
+    clean = controls()[0][:4*RATE]
+    original = {}
+    for name, audio in (("clean.flac", clean), ("clipped.flac", clean.clip(-.29, .29))):
+        path = src / name
+        if not path.exists():
+            write_flac24(path, audio, RATE)
+        original[name], rate = decode_f32(str(path), strict=True, channels=None)
+        if rate != RATE or not np.array_equal(original[name], np.rint(audio*8388608)/8388608):
+            raise ValueError("invalid validation source")
+    if set(src.iterdir()) != {src / k for k in original}:
+        raise ValueError("unexpected control files")
+    result = run_neural(state, SCOPE, src, dst, MAX_CU_MICRO)
+    if result["status"] == "gpu":
+        for name in original:
+            y, rate = decode_f32(str(dst / name), strict=True, channels=None)
+            if rate != RATE or y.shape != clean.shape:
+                raise ValueError("GPU output misaligned")
+            if name == "clean.flac":
+                result["clean_bit_exact"] = bool(np.array_equal(original[name], y))
+            else:
+                for key, pcm in (("before", original[name]), ("after", y)):
+                    result[key] = reconstruction_metrics(original["clean.flac"], pcm)
+    result["spent_or_reserved_cu_micro"] = state.spent(SCOPE, "CU")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--native", choices=("controls", "restoration"), required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--native", choices=("controls", "restoration"))
+    mode.add_argument("--colab", action="store_true")
     args = parser.parse_args()
     with State(ROOT) as state, exclusive(ROOT / "validate.lock"):
-        result = native(state, restoration=args.native == "restoration")
+        if args.colab:
+            result = gpu(state)
+            success = result["status"] == "gpu" and result["clean_bit_exact"]
+        else:
+            result = native(state, restoration=args.native == "restoration")
+            success = all(row["critic"]["status"] == "native" for row in result["controls"].values())
         report = json.dumps(result, indent=2, allow_nan=False)
-        (ROOT / (args.native + ".json")).write_text(report + "\n")
+        (ROOT / ((args.native or "colab") + ".json")).write_text(report + "\n")
         print(report)
-        return int(any(row["critic"]["status"] != "native" for row in result["controls"].values()))
+        return int(not success)
 
 
 if __name__ == "__main__":
