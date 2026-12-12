@@ -24,25 +24,35 @@ GENIUS = "https://api.genius.com/search"
 USER_AGENT = "MusicRestoration/4.0 (https://github.com/MyDum-bsu/music-restoration)"
 MAX_IMAGE = 15_000_000
 TIMESTAMP = re.compile(r"\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]")
+SYNCED_FIELDS = ("syncedlyrics", "synced_lyrics", "synchronizedlyrics")
 
 
 def synced(text, duration):
     """Return LRC only if actual lyric lines have ordered, in-range timestamps."""
     if not isinstance(text, str) or len(text) > 512000:
         return None
+    lines = text.lstrip("\ufeff").splitlines()
+    offsets = [line.strip() for line in lines if line.strip().casefold().startswith("[offset:")]
+    offset = 0.
+    if offsets:
+        match = re.fullmatch(r"\[offset:\s*([+-]?\d{1,8})\]", offsets[0], re.I)
+        if len(offsets) != 1 or not match:
+            return None
+        offset = int(match[1]) / 1000.
     times = []
-    for line in text.lstrip("\ufeff").splitlines():
+    for line in lines:
         line = line.strip()
         if not line or re.fullmatch(r"\[[a-zA-Z]+:.*\]", line):
             continue
         matches = list(TIMESTAMP.finditer(line))
         if not matches or matches[0].start() != 0:
             return None
+        stamps = [60 * int(m[1]) + int(m[2]) + float("0." + (m[3] or "0")) - offset for m in matches]
+        if (stamps != sorted(stamps) or stamps[0] < -2. or stamps[-1] > duration + 2.
+                or any(line[a.end():b.start()].strip() for a, b in zip(matches, matches[1:]))):
+            return None
         if line[matches[-1].end():].strip():
-            times.append(60 * int(matches[0][1]) + int(matches[0][2]) + float("0." + (matches[0][3] or "0")))
-        for m in matches:
-            if 60 * int(m[1]) + int(m[2]) + float("0." + (m[3] or "0")) > duration + 2.:
-                return None
+            times.append(stamps[0])
     if not times or times != sorted(times):
         return None
     return text.strip().lstrip("\ufeff")
@@ -54,6 +64,11 @@ def _equal(a, b):
 
 def _records(seq):
     return [s for s in seq if isinstance(s, dict)] if isinstance(seq, list) else []
+
+
+def _date(value):
+    if type(value) in (str, int) and re.fullmatch(r"[12]\d{3}(?:-\d\d(?:-\d\d)?)?", str(value)):
+        return str(value)
 
 
 def _local_tags(path):
@@ -91,6 +106,22 @@ def _checked_art(raw):
         return None
 
 
+def _embedded_fronts(path):
+    """Read FLAC picture blocks, MP4 covers and WAVE/AIFF front-cover frames."""
+    try:
+        audio = mutagen.File(path)
+        if audio is None:
+            return
+        if isinstance(audio, FLAC):
+            yield from (p.data for p in audio.pictures if p.type == 3)
+        elif audio.tags is not None and hasattr(audio.tags, "getall"):
+            yield from (p.data for p in audio.tags.getall("APIC") if p.type == 3)
+        elif path.suffix.casefold() in (".m4a", ".alac") and audio.tags:
+            yield from (bytes(p) for p in audio.tags.get("covr", ()))
+    except (OSError, ValueError, MutagenError):
+        return
+
+
 def _local_art(root, paths):
     folders = {root, *(p.parent for p in paths), root / "Scans", root / "Artwork"}
     images = [p for d in folders if d.is_dir() and not d.is_symlink() for p in d.iterdir()
@@ -103,13 +134,11 @@ def _local_art(root, paths):
         picture = _checked_art(p.read_bytes())
         if picture:
             return picture, "sidecar"
-    for path in paths:
-        if path.suffix.casefold() == ".flac":
-            for pic in FLAC(path).pictures:
-                if pic.type == 3:
-                    picture = _checked_art(pic.data)
-                    if picture:
-                        return picture, "embedded"
+    for path in dict.fromkeys(paths):
+        for data in _embedded_fronts(path):
+            picture = _checked_art(data)
+            if picture:
+                return picture, "embedded"
     return None, None
 
 
@@ -187,7 +216,7 @@ class Catalog:
                 if len(titles) != len(paths) or not all(isinstance(t, str) and t for t in titles):
                     continue
                 result.update(metadata_source="MusicBrainz", mbid=mbid, titles=titles,
-                              year=result["year"] or row.get("date"))
+                              year=result["year"] or _date(row.get("date")))
                 if not picture:
                     for suffix in ("front-1200", "front"):
                         picture = _checked_art(self.fetch(f"https://coverartarchive.org/release/{mbid}/{suffix}",
@@ -211,7 +240,7 @@ class Catalog:
                         continue
                     if not result["titles"]:
                         result.update(metadata_source="Discogs", titles=titles,
-                                      year=result["year"] or info.get("year"), discogs_id=row["id"])
+                                      year=result["year"] or _date(info.get("year")), discogs_id=row["id"])
                     if not picture:
                         for image in _records(info.get("images")):
                             url = image.get("uri")
@@ -234,17 +263,21 @@ class Catalog:
     def lyrics(self, source, tags, duration):
         """Prefer synced local text, then LRCLIB direct/search, then Genius plain text."""
         existing = _local_tags(source)
-        side = source.with_suffix(".lrc")
-        if side.is_file() and not side.is_symlink() and side.stat().st_size < 512000:
+        for side in sorted(source.parent.iterdir()):
+            if (side.suffix.casefold() != ".lrc" or side.stem != source.stem
+                    or not side.is_file() or side.is_symlink() or side.stat().st_size >= 512000):
+                continue
             text = synced(text_file(side), duration)
             if text:
                 return "sidecar", text, None
-        for field in ("syncedlyrics", "synced_lyrics", "lyrics"):
+        for field in (*SYNCED_FIELDS, "lyrics"):
             text = synced(existing.get(field), duration)
             if text:
                 return "embedded", text, None
         artist, title = tags["artist"], tags["title"]
         plain = existing.get("lyrics") or existing.get("unsyncedlyrics")
+        if plain and TIMESTAMP.search(plain):
+            plain = None
         plain_from = "embedded" if plain else None
         if artist and not self.offline:
             query = {"artist_name": artist, "track_name": title}
@@ -292,7 +325,7 @@ def genius_text(html):
     return "\n".join(b.get_text().strip() for b in blocks).strip()
 
 
-def tag(source, target, release, position, count, seconds, catalog, *, cue_title=None, disc=None):
+def tag(source, target, release, position, count, seconds, catalog, *, cue_title=None, cue_artist=None, disc=None):
     """Preserve source fields and embed only validated matches. Verify after saving."""
     data = release.data
     original = _local_tags(source)
@@ -301,7 +334,7 @@ def tag(source, target, release, position, count, seconds, catalog, *, cue_title
         title = (data["titles"][position-1] if data["titles"] else
                  re.sub(r"^\d{1,3}\s*[-._ ]+\s*", "", source.stem))
     tags = {"album": data["album"], "albumartist": data["artist"],
-            "artist": original.get("artist") or data["artist"], "title": title,
+            "artist": cue_artist or original.get("artist") or data["artist"], "title": title,
             "tracknumber": str(position), "tracktotal": str(count)}
     if disc:
         tags["discnumber"] = str(disc)
@@ -324,7 +357,7 @@ def tag(source, target, release, position, count, seconds, catalog, *, cue_title
     for key in list(audio.keys()):
         if key.lower().startswith(("replaygain", "r128_")):
             del audio[key]
-    for key in ("syncedlyrics", "synchronizedlyrics"):
+    for key in (*SYNCED_FIELDS, "lyrics"):
         if key in audio:
             del audio[key]
     if lrc:
@@ -336,16 +369,18 @@ def tag(source, target, release, position, count, seconds, catalog, *, cue_title
     for key, value in tags.items():
         if value:
             audio[key] = [value]
+    # A copied source may carry a thumbnail or an unreadable front picture.
+    # Keep other picture types and publish only a checked front cover.
+    others = [p for p in audio.pictures if p.type != 3]
+    audio.clear_pictures()
     if data["cover"]:
         cover = data["cover"]
         pic = Picture()
         pic.type, pic.mime, pic.width, pic.height = 3, cover["mime"], cover["width"], cover["height"]
         pic.data = (release.path / cover["file"]).read_bytes()
-        others = [p for p in audio.pictures if p.type != 3]
-        audio.clear_pictures()
         audio.add_picture(pic)
-        for other in others:
-            audio.add_picture(other)
+    for other in others:
+        audio.add_picture(other)
     audio.save()
     check = FLAC(target)
     if any(value and check.get(key, []) != [value] for key, value in tags.items()):

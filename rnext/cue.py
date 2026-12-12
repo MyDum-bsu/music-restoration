@@ -1,4 +1,5 @@
-"""CUE parser: track boundaries in integer samples (75 fps)."""
+"""CUE parser for boundaries in integer samples (75 fps)."""
+import re
 
 
 def parse_cue(path: str, file_key: str | None = None) -> list[dict]:
@@ -8,32 +9,45 @@ def parse_cue(path: str, file_key: str | None = None) -> list[dict]:
     When file_key is given, other FILE blocks are ignored: only tracks of the
     same file are taken. file_key is the basename of the image-format file.
     """
+    with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+        return parse_cue_text(f.read(), file_key)
+
+
+def parse_cue_text(text: str, file_key: str | None = None, *, strict=False) -> list[dict]:
+    """Parse an already-decoded cue. Strict mode requires every INDEX 01."""
     out = []
     cur_file = None
-    n = 0
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        for line in f:
-            lsp = line.strip()
-            if lsp.startswith("FILE "):
-                rest = lsp[5:].rsplit(" WAVE", 1)[0].strip().strip('"')
-                cur_file = rest
+    for line in text.splitlines():
+        parts = line.strip().split(maxsplit=1)
+        if len(parts) != 2:
+            continue
+        key, value = parts[0].upper(), parts[1].strip()
+        if key == "FILE":
+            cur_file = value.rsplit(None, 1)[0].strip('"')
+            continue
+        if file_key and cur_file and cur_file != file_key:
+            continue
+        if key == "TRACK":
+            num = value.split()[0]
+            if not num.isdecimal():
+                if strict:
+                    raise ValueError("invalid CUE track number")
                 continue
-            if file_key and cur_file and cur_file != file_key:
-                continue
-            if lsp.startswith("TRACK "):
-                try:
-                    n = int(lsp.split()[1])
-                except ValueError:
-                    n += 0
-                out.append({"n": n, "title": "", "start_frames": 0, "performer": ""})
-            elif lsp.startswith("INDEX 01") and out:
-                mm, ss_, ff = lsp.split()[2].split(":")
-                out[-1]["start_frames"] = int(mm) * 60 * 75 + int(ss_) * 75 + int(ff)
-            elif lsp.startswith("TITLE"):
-                if out:
-                    out[-1]["title"] = lsp[6:].strip().rstrip('"').strip('"')
-            elif lsp.startswith("PERFORMER") and out:
-                out[-1]["performer"] = lsp[10:].strip().rstrip('"').strip('"')
+            out.append({"n": int(num), "title": "", "start_frames": None, "performer": ""})
+        elif key == "INDEX" and out and value.split()[0] == "01":
+            match = re.fullmatch(r"01\s+(\d+):(\d{2}):(\d{2})", value)
+            if not match or int(match[2]) >= 60 or int(match[3]) >= 75:
+                raise ValueError("invalid CUE time")
+            if strict and out[-1]["start_frames"] is not None:
+                raise ValueError("duplicate CUE start")
+            out[-1]["start_frames"] = (int(match[1])*60 + int(match[2]))*75 + int(match[3])
+        elif key in ("TITLE", "PERFORMER") and out:
+            out[-1][key.lower()] = value.strip('"')
+    for track in out:
+        if track["start_frames"] is None:
+            if strict:
+                raise ValueError("CUE track has no INDEX 01")
+            track["start_frames"] = 0
     return out
 
 

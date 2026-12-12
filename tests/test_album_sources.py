@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from types import SimpleNamespace
 
-from mutagen.flac import FLAC
+from mutagen.flac import FLAC, Picture
 import numpy as np
 from PIL import Image
 import pytest
@@ -157,7 +157,9 @@ def test_cover_archive_and_genius_fallback_never_marked_synced(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize("bad", ["no timing", "[ar:artist]", "[10:00.00]wrong track",
-                                  "[00:05]later\n[00:01]earlier", "[00:65]bad"])
+                                  "[00:05]later\n[00:01]earlier", "[00:65]bad",
+                                  "[offset:30000]\n[00:00.5]bad", "[00:03][00:02]bad",
+                                  "[00:01]text[00:02]bad", "[offset:oops]\n[00:02]bad"])
 def test_bad_timestamps(bad):
     assert meta.synced(bad, 10.) is None
 
@@ -209,7 +211,60 @@ def test_inbox_lookup_and_discs(tmp_path):
         directory.mkdir(parents=True)
         (directory / "01.flac").touch()
     assert src.local_editions("Band - Dreams", tmp_path) == [root]
+    assert src.local_editions("Dreams", tmp_path) == [root]
+    assert src.local_editions("Dreams", tmp_path, exclude=root) == []
     assert [t.parent.name for t in src.editions(root)[0][1]] == ["CD1", "CD2", "CD10"]
     (tmp_path / "Other Band/Dreams").mkdir(parents=True)
     with pytest.raises(ValueError, match="ambiguous"):
         src.local_editions("Dreams", tmp_path)
+
+
+def test_title_only_discovery_pins_artist_even_without_embedded_tags(tmp_path):
+    from dataclasses import asdict
+    from rnext.album.pipeline import _locate, Request
+    from rnext.album.store import State
+
+    root = tmp_path / "inbox" / "An Artist - Lost Days"
+    root.mkdir(parents=True)
+    wavfile.write(root / "01.wav", 8000, np.zeros(8000, dtype="i2"))
+    request = Request("Lost Days", str(tmp_path / "out"), library=str(root.parent), offline=True)
+    with State(tmp_path / "state") as state, state.run(asdict(request)) as job:
+        directory, _, audit, _ = _locate(state, job, request)
+        assert directory == root and audit["artist_hint"] == "An Artist"
+
+
+def test_no_lossless_claim_on_32_bit_or_mixed_rate_input(tmp_path):
+    path = tmp_path / "native.wav"
+    wavfile.write(path, 44100, np.arange(44100, dtype="i4"))
+    row = src.rank_edition(src.describe_source(tmp_path, [path]))
+    assert not row["eligible"] and "unsupported_source_precision" in row["reasons"]
+    paths = [tmp_path / f"{sr}.wav" for sr in (8000, 12000)]
+    for rate, item in zip((8000, 12000), paths):
+        wavfile.write(item, rate, np.zeros(rate, dtype="i2"))
+    row = src.rank_edition(src.describe_source(tmp_path, paths))
+    assert not row["eligible"] and "incompatible_gapless_formats" in row["reasons"]
+
+
+def test_copied_flac_drops_invalid_timed_tags_and_tiny_front_only(tmp_path):
+    original, target = tmp_path / "song.flac", tmp_path / "copy.flac"
+    write_flac24(original, np.zeros((8000, 1)), 8000)
+    audio = FLAC(original)
+    for kind in (3, 4):
+        picture = Picture()
+        picture.type, picture.mime, picture.data = kind, "image/png", image_bytes(80)
+        audio.add_picture(picture)
+    audio["synced_lyrics"] = audio["lyrics"] = ["[22:00]wrong duration"]
+    audio.save()
+    catalog = meta.Catalog(True)
+    release = SimpleNamespace(path=tmp_path, data=catalog.album(tmp_path, [original], "A", "B", tmp_path))
+    assert release.data["cover"] is None
+    shutil.copyfile(original, target)
+    info = meta.tag(original, target, release, 1, 1, 1., catalog)
+    assert not info["synced"] and info["lyrics_source"] == "unavailable"
+    tagged = FLAC(target)
+    assert [p.type for p in tagged.pictures] == [4]
+    assert not any(name in tagged for name in (*meta.SYNCED_FIELDS, "lyrics"))
+    assert [p.type for p in FLAC(original).pictures] == [3, 4]
+    original.with_suffix(".LRC").write_text("[offset:20]\n[00:00.50]correct")
+    info = meta.tag(original, target, release, 1, 1, 1., catalog)
+    assert info["synced"] and info["lyrics_source"] == "sidecar"

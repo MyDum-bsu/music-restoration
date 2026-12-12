@@ -14,6 +14,7 @@ import numpy as np
 from scipy import signal
 
 from rnext import features as F, planner, workspace
+from rnext.album.pcm import decode
 from rnext.cloud import drive
 from rnext.cloud.metrics import sha256_file
 from rnext.cloud.torrent_intake import download_torrent
@@ -40,7 +41,13 @@ def identity(name):
     return tuple(fields) if len(fields) == 2 else ("", name)
 
 
-def local_editions(query: str, library: Path | None = None) -> list[Path]:
+def matches(name, query):
+    """Allow an unqualified title to match an artist-qualified folder."""
+    artist, album = identity(query)
+    return words(name) == words(query) or (not artist and words(identity(name)[1]) == words(album))
+
+
+def local_editions(query: str, library: Path | None = None, *, exclude: Path | None = None) -> list[Path]:
     """Look only in album inboxes, with one optional artist-directory level."""
     if library is None:
         try:
@@ -49,19 +56,21 @@ def local_editions(query: str, library: Path | None = None) -> list[Path]:
             library = Path.home() / "Music"
     if not library.is_dir():
         return []
-    search = words(query)
     artist, album = identity(query)
     choices = []
     for directory in library.iterdir():
         if directory.is_symlink() or not directory.is_dir() or directory.name.startswith("."):
             continue
-        if words(directory.name) == search:
+        if matches(directory.name, query):
             choices.append(directory)
         elif not artist or words(directory.name) == words(artist):
             for child in directory.iterdir():
                 if child.is_dir() and not child.is_symlink() and words(child.name) == words(album):
                     choices.append(child)
-    if not artist and len({p.parent for p in choices}) > 1:
+    if exclude is not None:
+        choices = [p for p in choices if not p.resolve().is_relative_to(exclude.resolve())]
+    artists = {tuple(words(identity(p.name)[0] if p.parent == library else p.parent.name)) for p in choices}
+    if not artist and len(artists) > 1:
         raise ValueError("album title is ambiguous across artists, use 'Artist - Album'")
     return sorted(choices, key=natural)
 
@@ -147,17 +156,17 @@ def acquire(query, target, *, allow_drive=True, tracker=False):
     """Try a pre-staged private Drive album, then an explicitly enabled tracker."""
     if allow_drive:
         try:
-            matches = [r["Name"] for r in drive.list_remote("intake")
-                       if r.get("IsDir") and words(r["Name"]) == words(query)]
+            albums = [r["Name"] for r in drive.list_remote("intake")
+                      if r.get("IsDir") and isinstance(r.get("Name"), str) and matches(r["Name"], query)]
         except drive.DriveError:
             if not tracker:
                 raise
-            matches = []
-        if len(matches) > 1:
+            albums = []
+        if len(albums) > 1:
             raise ValueError("ambiguous Drive intake album")
-        if matches:
-            drive.pull_album(matches[0], target / "album", dry_run=False)
-            return {"origin": "drive", "relative": "album"}
+        if albums:
+            drive.pull_album(albums[0], target / "album", dry_run=False)
+            return {"origin": "drive", "relative": "album", "label": albums[0]}
     if not tracker:
         raise FileNotFoundError("album absent from inbox and Drive intake, supply --source")
     client = RTClient()
@@ -186,11 +195,17 @@ def fetch_topic(topic, target):
     return {"relative": "album", "topic": topic}
 
 
-def _codec(path):
+def _probe(path):
+    """Get native stream identity and timing together before choosing a decoder."""
     result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0",
-                             "-show_entries", "stream=codec_name", "-of", "json", str(path)],
-                            capture_output=True, check=True, timeout=30)
-    return json.loads(result.stdout)["streams"][0]["codec_name"]
+                             "-show_entries", "stream=codec_name,sample_rate,channels,bits_per_raw_sample,"
+                             "bits_per_sample:format=duration", "-of", "json", str(path)],
+                            capture_output=True, stdin=subprocess.DEVNULL, check=True, timeout=30)
+    doc = json.loads(result.stdout)
+    audio = doc["streams"][0]
+    return {"codec": audio["codec_name"], "sr": int(audio["sample_rate"]), "ch": int(audio["channels"]),
+            "bps": int(audio.get("bits_per_raw_sample") or audio.get("bits_per_sample") or 0),
+            "dur": float(doc["format"]["duration"])}
 
 
 def cutoff_evidence(x, sr):
@@ -281,17 +296,27 @@ def _measure_edition(description):
         reasons.append("rip_errors")
     for name in description["tracks"]:
         path = Path(name)
-        codec = _codec(path)
-        if codec not in ("flac", "ape", "wavpack", "alac") and not codec.startswith("pcm_"):
+        info = _probe(path)
+        codec = info["codec"]
+        if (codec not in ("flac", "ape", "wavpack", "alac")
+                and not re.fullmatch(r"pcm_(?:[su](?:16|24|32)(?:le|be)|[su]8|f(?:32|64)(?:le|be))", codec)):
             reasons.append("lossy_codec")
             continue
-        info = F.ffprobe_audio(name)
-        if info["ch"] not in (1, 2) or info["sr"] < 4000 or not np.isfinite(info["dur"]):
+        if (info["ch"] not in (1, 2) or info["sr"] < 4000 or not np.isfinite(info["dur"])
+                or info["dur"] <= 0):
             reasons.append("unsupported_audio_format")
             continue
-        excerpt, sr = F.decode_f32(name, start_s=max(0., (info["dur"]-25)/2), dur_s=25,
-                                  channels=None, strict=True)
-        if not np.isfinite(excerpt).all():
+        if info["bps"] > 24 or codec.startswith("pcm_f"):
+            # A float32 comparison cannot prove that low bits of wider integers
+            # survived a round trip through a 24-bit delivery encoder.
+            reasons.append("unsupported_source_precision")
+            continue
+        if info["dur"] <= 25:
+            excerpt, sr = decode(path)
+        else:
+            excerpt, sr = F.decode_f32(name, start_s=(info["dur"]-25)/2, dur_s=25,
+                                      channels=info["ch"], strict=True)
+        if sr != info["sr"] or excerpt.shape[1] != info["ch"] or not np.isfinite(excerpt).all():
             reasons.append("invalid_pcm")
             continue
         spectrum = cutoff_evidence(excerpt, sr)
@@ -301,10 +326,12 @@ def _measure_edition(description):
             dynamics["dr"] = None
         if spectrum["suspect"]:
             reasons.append("suspected_lossy_cutoff")
-        tracks.append({**info, "codec": codec, "name": path.name, "spectrum": spectrum,
+        tracks.append({**info, "name": path.name, "spectrum": spectrum,
                        "clip_density": float(mask.mean()), **dynamics})
     if not tracks:
         reasons.append("no_usable_audio")
+    if len({(t["sr"], t["ch"]) for t in tracks}) > 1:
+        reasons.append("incompatible_gapless_formats")
     values = [r["dr"] for r in tracks if r["dr"] is not None]
     dr = float(np.median(values)) if values else 0.
     if not np.isfinite(dr):
