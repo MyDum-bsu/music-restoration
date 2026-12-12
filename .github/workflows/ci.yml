@@ -48,6 +48,9 @@ jobs:
               fh.write("\n")
           PY
 
+      - name: Check the installed album workflow without external services
+        run: mr doctor --offline --json
+
       - name: Preflight doctor
         # rnext/doctor.py exit codes: 0 = all green, 1 = a HARD check failed,
         # 2 = only WARN failures (machine-local by design: rutracker cookies,

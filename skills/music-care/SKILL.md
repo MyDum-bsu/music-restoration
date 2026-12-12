@@ -11,9 +11,10 @@ battle-tested scripts and a list of learned-the-hard-way rules.
 
 | user task | skill | example phrases |
 |---|---|---|
+| **add an album, full release or resume** | **add-album** | "add Artist - Album through the full pipeline", "resume the album job" |
 | find / compare / download a release, pick best quality | **tracker** | "find this album on the tracker", "which release is better", "download in the best quality" |
 | measure DR/LUFS/TP, verify lossless authenticity | **audio-measure** | "how's the quality", "is this real lossless", "measure DR" |
-| **restore an album/track, raise DR, full release** | **release-restore** | "restore this", "raise the DR", "save this crushed master" — including when the file is not on disk |
+| **manual repair or individual track tuning** | **release-restore** | "restore this", "raise the DR", "save this crushed master" — including when the file is not on disk |
 | split image+cue into tracks | **split-flac-album** | "split the image", "cut by cue" |
 | song lyrics into tags | **add-lyrics** | "embed lyrics", "add lyrics" |
 | phone library: inventory, covers, lyrics, delivery | **phone-music** | "check my phone", "push to the phone", "covers on the phone" |
@@ -21,18 +22,10 @@ battle-tested scripts and a list of learned-the-hard-way rules.
 | evaluate a finished restoration ("was it good") | **release-restore** (+ `evaluate_album.py`) | "evaluate the restoration", "how good is the result", "compare the result with the original" |
 | blind comparison of restoration variants | **release-restore** (+ `listen_pack.py`) | "compare the variants", "build a listening pack" |
 
-## The golden path
+## Full albums
 
-"Restore this" is the most common phrase, and it always means the full
-**release-restore** cycle: source (a local file OR finding and downloading the
-best quality via tracker) → verification → per-track restoration → QC → tags/
-cover/lyrics → collection → phone on request → a report with numbers.
-
-**Standing rule (owner, 2026-11-19):** after audio-measure, if the master is
-crushed — **DR < 8 or true peak > 0 dBFS** — restoration is not optional:
-run release-restore (declip + dynamics) BEFORE delivery. The phone holds only
-the BEST version: if restoration passed QC (DR/TP/LUFS improved), it replaces
-the original on the phone — the original stays in the local library. If the
-restoration failed QC, the original goes to the phone and the failure is
-reported. Report DR/LUFS/TP before and after. A "real lossless" rip of a
-crushed master is not the finish line.
+For “add this album” or a complete restoration and delivery, use
+[add-album](../add-album/SKILL.md). Run the resumable album workflow even
+for a crushed source. Low DR alone cannot identify a repair. Report the
+source and decoded delivery measurements and any retained originals. Use
+the manual release workflow for specific comparisons and tuning requests.

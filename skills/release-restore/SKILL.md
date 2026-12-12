@@ -1,9 +1,12 @@
 ---
 name: release-restore
-description: Restore releases on a cloud worker from Drive, torrent or local intake; tune album-adaptive recipes, verify encoded QC, compare masters and prepare blind ABX trials.
+description: Tune manual restoration recipes, compare masters, verify encoded QC and prepare listening trials. For a complete album addition use add-album.
 ---
 
-# Restore a release (v3)
+# Manual release tuning (v3)
+
+For a full album addition or resume, use [add-album](../add-album/SKILL.md)
+and its single `mr add-album` command.
 
 Work from the music-restoration repository root. Read [quality.md](references/quality.md) when choosing or evaluating processing; read [sources.md](references/sources.md) when obtaining audio or replacing lossy sources.
 

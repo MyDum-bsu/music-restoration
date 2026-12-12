@@ -11,7 +11,7 @@
 #                                   # package manager (no sudo: brew runs directly; for
 #                                   # apt-get/dnf/pacman the ready command is printed)
 #
-# Skills: music-care (router), release-restore (album restoration), audio-measure,
+# Skills: music-care (router), add-album (v4 pipeline), release-restore (manual restoration), audio-measure,
 #         tracker (search/compare/download),
 #         add-lyrics (lyrics into tags), phone-music (MTP library care),
 #         split-flac-album (image+cue splitting).
@@ -23,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 REPO="$(pwd)"
 
-ALL_SKILLS="music-care release-restore audio-measure tracker add-lyrics phone-music split-flac-album"
+ALL_SKILLS="music-care add-album release-restore audio-measure tracker add-lyrics phone-music split-flac-album"
 SKILLS_DIR="${HOME}/.agents/skills"
 MODE=symlink
 VENV=0
@@ -154,20 +154,20 @@ fi
 if has phone-music; then
   if have gio; then say "  ok      gio (phone over MTP)"; else say "  NOTE    gio missing — phone/MTP features unavailable (local files unaffected)"; fi
 fi
+if [[ $VENV -eq 1 ]]; then
+  python3 -m venv .venv
+  # shellcheck disable=SC1091
+  source .venv/bin/activate
+  python3 -m pip install -q -r requirements.txt
+  python3 -m pip install -q -e .
+  say "  ok      .venv created (activate it, or run scripts with .venv/bin/python3)"
+fi
+
 if python3 -c "import numpy, scipy, matplotlib, mutagen, PIL, bs4, requests, sklearn, joblib" 2>/dev/null; then
   say "  ok      python3 + numpy/scipy/matplotlib/mutagen/pillow/bs4/requests/sklearn/joblib"
 else
   say "  MISSING python3 deps: pip install -r requirements.txt (or use --venv)"
   fail=1
-fi
-
-if [[ $VENV -eq 1 ]]; then
-  python3 -m venv .venv
-  # shellcheck disable=SC1091
-  source .venv/bin/activate
-  pip install -q -r requirements.txt
-  pip install -q -e .
-  say "  ok      .venv created (activate it, or run scripts with .venv/bin/python3)"
 fi
 
 say "== config =="
@@ -294,9 +294,9 @@ done
 
 say
 if [[ $fail -eq 0 ]]; then
-  say "All set. Restore an album:"
-  say "  python3 scripts/restore_safe.py --src <track-or-directory> --out <empty-directory>"
-  say "Full release (tags/covers/lyrics/phone): skill release-restore."
+  say "All set. Run ./mr doctor to check optional integrations."
+  say '  ./mr add-album "Artist - Album"'
+  say "Full workflow and offline mode are documented in the add-album skill."
 else
   say "Some dependencies are missing — fix them, then re-run ./install.sh"
   exit 1

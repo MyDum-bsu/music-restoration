@@ -5,6 +5,8 @@
   "budget_note": "40 GiB strict; the rotator keeps data_root usage below this",
   "filesystem_note": "Plain files only (FLAC/WAV/JSONL). No SQLite on the working drive.",
   "dirs": {
+    "inbox": "inbox",
+    "restored": "restored",
     "torrents": "torrents",
     "corpus": "corpus",
     "abx": "abx",

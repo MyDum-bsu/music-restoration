@@ -1,8 +1,25 @@
 # music-restoration
 
 Agent skills and CLI tools for sourcing, measuring, restoring and delivering a
-music library. The v3 album tuner compares defect-specific repairs and dynamics
-settings against a headroom-only control before rendering a full album.
+music library. The v4 workflow ranks editions, restores diagnosed defects,
+checks decoded FLACs, embeds metadata and publishes a verified release.
+
+## Add an album
+
+After setup, run `mr doctor` on a new worker. Add an album from the configured
+inbox or private Drive intake with one command.
+
+```bash
+mr add-album "Artist - Album"
+```
+
+This uses CPU restoration, native excerpt checks with a $2 per-job limit,
+local delivery and the configured 30 TB `gdrive:` remote. For local testing
+use `./mr add-album "Artist - Album" --source ./input --offline --out ./release`.
+Offline listening is a mock. Use `mr status` and `mr resume JOB` after interruption.
+The [add-album skill](skills/add-album/SKILL.md) explains GPU, tracker and phone
+options. The [cutover report](docs/MR_V4_CUTOVER.md) gives the measured results,
+limits and reproduction steps.
 
 ## See the processing
 
@@ -18,7 +35,7 @@ The animation flips between the original and processed spectrograms:
 Both spectrograms use the same color scale. This is a saved dynamics-processing
 example; the current safe runner evaluates each track and may retain its source.
 
-## v3 cloud workflow
+## Manual v3 cloud workflow
 
 Run on a cloud worker with authenticated `rclone`. Stage numbered FLACs from
 `gdrive:darkfactory-storage/music-restoration/intake/<album>` or a completed,
@@ -53,7 +70,8 @@ remains the conservative local alternative.
   not 30 independent recordings or listener preferences.
 - On the first seven-recording holdout, the frozen sparse prototype improved
   reconstruction but remained behind precomputed A-SPADE and SS-PEW results.
-  Our implementation is independent, not an exact A-SPADE port.
+  The independent v4 solver improved the median over both references on
+  the same seven cases. See the [paired results](docs/validation/v4-summary.json).
 - Better DR or closer summary metrics do not prove better sound. Superiority
   to human remasters is not established by current listening data.
 - A FLAC container does not establish lossless ancestry. MP3-derived audio
@@ -68,14 +86,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
 ./install.sh
-python3 scripts/doctor.py
+mr doctor
 ```
 
 Python 3.10+ and external audio tools are required. The installer prints package
 commands for missing tools, links skills into `~/.agents/skills` and creates a
-local workspace config. `doctor` exit 1 means a required check failed; exit 2
-means only optional machine-local services are unavailable. Tracker and phone
-credentials are needed only for their stages; see [setup](docs/setup.md) and
+local workspace config. `mr doctor` exits 1 for a failed required check.
+Optional services appear separately. Tracker and phone credentials are needed
+only for their stages. See [setup](docs/setup.md) and
 the skill's local-input guidance.
 
 Symlink installations receive the changed skill when the repository updates.
@@ -138,6 +156,7 @@ Preserve the original source, provenance and processing report.
 | Skill | Purpose |
 |---|---|
 | `music-care` | Routes music requests |
+| [`add-album`](skills/add-album/SKILL.md) | Adds and resumes a full release using SQLite checkpoints |
 | `release-restore` | Sources, diagnoses, processes or retains, verifies and dresses a release |
 | `audio-measure` | DR, LUFS, true peak, clipping and authenticity clues |
 | `tracker` | Searches, compares and downloads releases |

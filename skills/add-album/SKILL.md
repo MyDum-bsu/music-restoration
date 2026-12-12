@@ -1,0 +1,45 @@
+---
+name: add-album
+description: "Add an album through the full music-restoration pipeline, or resume an interrupted addition. Use for requests like ‘add Artist - Album’, ‘master and deliver this release’, or ‘continue the album job’."
+---
+
+# Add an album
+
+Use `mr` from the installed environment, or `./mr` at the repository root.
+For a symlink installation, resolve this file and go up from
+`skills/add-album/` to the checkout. Run
+`mr doctor` once on a new worker. It checks the local tools, key file and
+30 TB Drive without a paid request. Colab and ADB are optional. A readable
+key alone cannot establish available credit.
+
+For a full authorized addition, substitute the requested artist and album.
+
+```sh
+mr add-album "Artist - Album"
+```
+
+The command searches the configured inbox, then private Drive intake. Pass a
+known directory with `--source DIR`, repeating it for competing editions.
+For a title alone, use the matching inbox release. Disambiguate multiple
+artists with the existing request context. On Drive use `intake/Artist - Album/orig/`.
+Use `--tracker` for authorized tracker acquisition. Keep destinations outside
+the input. The default publishes locally and to private Drive. Add `--phone`
+only for requested ADB delivery. Use `--no-drive` for local publication.
+Use `--require-metadata` to hold publication when a verified cover of at least
+1000 × 1000 or synced lyrics for any non-instrumental track are missing.
+
+The default runs CPU restoration and sends only changed candidates and their
+original excerpts (up to 15 seconds each) to the native critic, capped at $2 per job.
+Honor lower caps with `--qa-budget-usd`. Use `--colab-cu N` only for a
+budgeted GPU run (one T4, 4–10 CU). For a disconnected local job use
+`--offline` and `mr doctor --offline`. Its mock provides no listening evidence.
+
+- After interruption run `mr status`, then `mr resume JOB` with the same
+  `--work-dir` if supplied. Reuse the saved job and its ledger.
+- A missing or uncertain native verdict retains the original. If bit-exact
+  retention conflicts with −1 dBTP, keep the source. Use `--allow-clean-trim`
+  only with authorization for uniform album attenuation.
+- Report the selected edition, processed and vetoed tracks, peak, arc drift,
+  artwork, synced lyric coverage and verified destinations from the result
+  and `report.json`. Open `report.html` for spectra and blind comparisons.
+  Keep `abx-key.json` private. Distinguish technical checks from listener judgments.
