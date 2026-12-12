@@ -1,0 +1,42 @@
+{
+  "policy": "polyphase4-r128-kaiser8-v1",
+  "n": 64,
+  "attenuated": 12,
+  "before": {
+    "over_ceiling": 12,
+    "over_ceiling_16x": 11,
+    "max_16x_dbtp": -0.9178017175631725,
+    "max_dbtp": {
+      "polyphase4_dbtp": -1.0599992811973868,
+      "r128_upper_dbtp": -0.9103256568889577,
+      "kaiser8_dbtp": -0.917815
+    }
+  },
+  "after": {
+    "over_ceiling": 0,
+    "over_ceiling_16x": 0,
+    "max_16x_dbtp": -1.0188838092219685,
+    "max_dbtp": {
+      "polyphase4_dbtp": -1.0599992811973868,
+      "r128_upper_dbtp": -1.0268513571735938,
+      "kaiser8_dbtp": -1.019651
+    }
+  },
+  "worst_before": {
+    "rate": 44100,
+    "signal": "0.25",
+    "before": {
+      "polyphase4_dbtp": -1.0599992811973868,
+      "r128_upper_dbtp": -0.9103256568889577,
+      "kaiser8_dbtp": -0.917815
+    },
+    "after": {
+      "polyphase4_dbtp": -1.209674408197927,
+      "r128_upper_dbtp": -1.066043255085162,
+      "kaiser8_dbtp": -1.06749
+    },
+    "pre16": -0.9178020061666627,
+    "post16": -1.0674770304313221,
+    "gain": -0.14967434311104233
+  }
+}

@@ -8,6 +8,7 @@ import pytest
 
 from rnext.album.critic import MAX_USD_MICRO, MODEL
 from rnext.album.gpu import MAX_CU_MICRO
+from rnext.album.peaks import POLICY
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/validation"
 
@@ -75,12 +76,23 @@ def test_stereo_evidence_is_separate_and_contains_real_negative_controls():
     for track in doc["tracks"]:
         assert track["delivery_gates"] == {"passed": True, "violations": []}
         assert track["ffmpeg_tp_dbtp"] <= -1.
+        assert max(track["peak_meters"].values()) <= doc["max_tp_dbtp"]
         change = track["lr_corr_candidate"] - track["lr_corr_degraded"]
         assert change >= -.02 and change == pytest.approx(track["delta_lr_correlation"])
         if track["damaged_samples"]:
             assert track["repaired"] and track["delta_sdr_db"] > 0.
         else:
             assert not track["repaired"] and track["pcm_identical"]
+
+
+def test_peak_stress_tests_reveal_real_meter_disagreement():
+    sweep = _document("v4-peaks.json")
+    assert sweep["policy"] == POLICY and sweep["n"] == 64
+    before, after = sweep["before"], sweep["after"]
+    assert 0 < before["over_ceiling_16x"] <= before["over_ceiling"] <= sweep["attenuated"]
+    assert before["max_dbtp"]["polyphase4_dbtp"] < -1 < before["max_16x_dbtp"]
+    assert after["over_ceiling"] == after["over_ceiling_16x"] == 0
+    assert max(after["max_16x_dbtp"], *after["max_dbtp"].values()) <= -1
 
 
 def test_live_validation_counts_only_returned_verdicts_and_bounds_authorizations():
