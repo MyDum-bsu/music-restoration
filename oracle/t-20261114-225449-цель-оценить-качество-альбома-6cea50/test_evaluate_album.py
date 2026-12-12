@@ -1,7 +1,7 @@
 """Oracle: the album evaluator must judge by the declared ladder only.
 
-Fails before scripts/evaluate_album.py exists, passes when the contract of
-t-20261114-225449-цель-оценить-качество-альбома-6cea50 holds.
+The original DR vote was retired in c8f2959. The evaluator reports DR
+changes separately and must enforce the encoded ceiling, then spike count.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def test_verdict_ladder(mod):
                "clip_samples": 0, "spikes_over_09": 0}
     orig_crushed = {"dr14": 6, "crest_db": 8.0, "lufs": -8.0, "true_peak_db": 0.4,
                     "clip_samples": 900, "spikes_over_09": 5000}
-    assert mod.track_verdict(ours_ok, orig_crushed) == ("ours_better", "dr", "loudness_mismatch")
+    assert mod.track_verdict(ours_ok, orig_crushed) == ("ours_better", "spikes", "loudness_mismatch")
 
     assert mod.track_verdict(ours_ok, ours_ok) == ("comparable", "tie", "ok")
 
@@ -90,10 +90,16 @@ def test_verdict_ladder(mod):
 
     hot = dict(ours_ok, true_peak_db=-0.5)
     assert mod.track_verdict(hot, orig_crushed) == ("orig_better", "ceiling", "loudness_mismatch")
-    assert mod.track_verdict(hot, orig_crushed, tp_ceiling=-0.4)[0:2] == ("ours_better", "dr")
+    assert mod.track_verdict(hot, orig_crushed, tp_ceiling=-0.4)[0:2] == ("ours_better", "spikes")
 
     regression = dict(ours_ok, dr14=4)
-    assert mod.track_verdict(regression, orig_crushed) == ("orig_better", "dr", "loudness_mismatch")
+    assert mod.track_verdict(regression, orig_crushed) == ("ours_better", "spikes", "loudness_mismatch")
+    # Neither upward nor downward DR changes may overrule unchanged or added clicks.
+    for dr in (3, 19):
+        assert mod.track_verdict(dict(ours_ok, dr14=dr), ours_ok) == ("comparable", "tie", "ok")
+        assert mod.track_verdict(dict(spiky, dr14=dr), ours_ok) == ("orig_better", "spikes", "ok")
+    assert mod.track_verdict(dict(ours_ok, true_peak_db=-.95), ours_ok) == ("comparable", "tie", "ok")
+    assert mod.track_verdict(dict(ours_ok, true_peak_db=-.949), ours_ok) == ("orig_better", "ceiling", "ok")
 
 
 def test_album_verdict_majority(mod):
@@ -170,7 +176,7 @@ def test_cli_end_to_end(mod, tmp_path):
     assert set(TRACK_COLUMNS) <= set(cols)
     by_track = {r["track"]: r for r in tracks}
     assert len(tracks) == 3
-    # track 01: crushed square -> clean sine: DR gap >= 0.3, ours wins
+    # Track 01 must report the DR change even though it cannot decide a verdict.
     assert float(by_track["01 - Loud One"]["dr14_ours"]) - float(by_track["01 - Loud One"]["dr14_orig"]) >= 0.3
     # band columns present for every row
     assert float(by_track["01 - Loud One"]["band_delta_mean_db"]) >= 0.0

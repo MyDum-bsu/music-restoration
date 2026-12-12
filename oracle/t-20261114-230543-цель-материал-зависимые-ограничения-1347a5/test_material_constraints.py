@@ -141,10 +141,13 @@ def test_loudness_pass_hits_target_under_ceiling(safe, am, tmp_path):
     x, sr = safe.F.decode_f32(str(src), strict=True, channels=None)
     y, report = safe.select_restoration(x, sr, mode="declip", bits=16)
     assert report["status"] == "processed_candidate", report.get("violations")
-    safe.write_24(y, sr, dest, 0)
+    safe._encode_to(y, sr, dest)
     report["loudness_target"] = -20.0
-    y2 = safe._loudness_pass(x, y, dest, report, sr)
-    assert report["loudness_plan"]["applied"] is True
+    y2 = safe._loudness_pass(x, y, dest, report, sr, ceiling=-1.0)
+    assert y2.shape == x.shape and np.isfinite(y2).all()
+    assert report["loudness"]["result"] == "met"
+    assert report["loudness"]["applied_gain_db"] != 0
+    assert report["loudness"]["tp_ceiling_dbfs"] == -1.0
     assert report["status"] == "processed_candidate"
     assert not report["violations"]
     lufs, tp = am.lufs_tp(dest)
@@ -158,12 +161,15 @@ def test_loudness_pass_rejects_on_violation(safe, tmp_path):
     x = stereo_sine(sr=sr, seconds=1.0, amplitude=0.05)
     y = stereo_sine(sr=sr, seconds=2.0, amplitude=0.5)
     dest = tmp_path / "cand.flac"
-    safe.write_24(y, sr, dest, 0)
+    safe._encode_to(y, sr, dest)
     report = {"loudness_target": -20.0, "orig": safe.measure(x, sr),
               "mode": "dynamics", "plan": {"class": "crushed", "target": 5.3},
               "policy": {"target_tp_dbfs": -1.0}, "violations": []}
+    staged = dest.read_bytes()
     with pytest.raises(ValueError, match="violated output constraints"):
-        safe._loudness_pass(x, y, dest, report, sr)
+        safe._loudness_pass(x, y, dest, report, sr, ceiling=-1.0)
+    assert dest.read_bytes() == staged
+    assert list(tmp_path.iterdir()) == [dest]
 
 
 # --- qc_gates LUFS window -----------------------------------------------------
