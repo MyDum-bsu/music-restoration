@@ -1,0 +1,215 @@
+"""Offline lossless ancestry, hostile rip metadata, tags and lookup fallbacks."""
+from pathlib import Path
+import io
+import json
+import shutil
+import subprocess
+from types import SimpleNamespace
+
+from mutagen.flac import FLAC
+import numpy as np
+from PIL import Image
+import pytest
+from scipy.io import wavfile
+
+from rnext.album import sources as src, metadata as meta
+from rnext.cloud.colab_worker import write_flac24
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_eac_mixed_encoding_and_mismatch(tmp_path):
+    p = tmp_path / "eac.log"
+    p.write_bytes("Пик 97,2 %\nCRC теста: ABCDEF12\nCRC копии ABCDEF13\nОшибок не произошло".encode("utf-16"))
+    facts = src.eac_evidence(src.text_file(p))
+    assert facts["rip_errors"] and facts["clean_footer"] and facts["peaks"] == [97.2]
+    facts = src.eac_evidence("Test CRC 012345AB\nCopy CRC 012345ab\nNo errors occurred")
+    assert facts["matched_crcs"] == 1 and not facts["rip_errors"]
+    assert src.eac_evidence("Suspicious position 0:12")["rip_errors"]
+
+
+def test_tracker_reordered_markup_and_incomplete_rows():
+    facts = src.tracker_evidence((FIXTURES / "topic_music_24bit.html").read_text())
+    assert "Balls to the Wall" in facts["title"] and 8 <= facts["dr"] <= 20
+    candidates = src.tracker_candidates((FIXTURES / "tracker_editions.html").read_text(),
+                                        "Accept - Balls to the Wall")
+    assert [r["topic"] for r in candidates] == ["145", "148"]
+
+
+def test_mp3_to_96k_flac_rejected_real_codec(tmp_path):
+    rng = np.random.default_rng(947)
+    x = rng.normal(size=(3*44100, 2)).astype("f") * .12
+    original = tmp_path / "music.wav"
+    mp3 = tmp_path / "music.mp3"
+    flac = tmp_path / "fake.flac"
+    wavfile.write(original, 44100, x)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(original), "-c:a", "libmp3lame",
+                    "-b:a", "128k", str(mp3)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(mp3), "-ar", "96000", str(flac)], check=True)
+    row = src.rank_edition(src.describe_source(tmp_path, [flac]))
+    assert "suspected_lossy_cutoff" in row["reasons"]
+    with pytest.raises(ValueError, match="suspected_lossy_cutoff"):
+        src.choose([row])
+    assert not src.cutoff_evidence(x, 44100)["suspect"]
+    # Silence and an inverted single partial are not transcode evidence.
+    assert not src.cutoff_evidence(x*0, 44100)["suspect"]
+    a = np.sin(np.arange(44100) * 2*np.pi*14000/44100.)
+    assert not src.cutoff_evidence(np.column_stack([a, -a]), 44100)["suspect"]
+
+
+def test_dynamics_outweigh_remaster_label_and_rip_errors(tmp_path):
+    clean = tmp_path / "first pressing"
+    loud = tmp_path / "remaster"
+    rng = np.random.default_rng(77)
+    x = rng.normal(size=(24000, 2))*.1
+    for d, pcm in ((clean, x), (loud, np.clip(x*8, -.5, .5))):
+        d.mkdir()
+        write_flac24(d / "01.flac", pcm, 12000)
+    rows = [src.rank_edition(src.describe_source(r, ps)) for r, ps in src.editions(tmp_path)]
+    assert rows[src.choose(rows)]["edition"] == clean.name
+    (clean / "rip.log").write_text("There were errors")
+    assert not src.rank_edition(src.describe_source(clean, [clean / "01.flac"]))["eligible"]
+
+
+def image_bytes(size):
+    stream = io.BytesIO()
+    Image.new("RGB", (size, size), "#ee7733").save(stream, format="PNG")
+    return stream.getvalue()
+
+
+class Result:
+    def __init__(self, raw, code=200):
+        self.raw = raw if isinstance(raw, bytes) else json.dumps(raw).encode()
+        self.status_code = code
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def iter_content(self, size):
+        yield self.raw
+
+
+def test_mb_discogs_lrclib_fallback_embeds_real_verified_art_and_lrc(tmp_path, monkeypatch):
+    srcfile = tmp_path / "01.flac"
+    target = tmp_path / "tagged.flac"
+    write_flac24(srcfile, np.zeros((16000, 2)), 8000)
+    shutil.copyfile(srcfile, target)
+    (tmp_path / "cover.jpg").write_bytes(b"bad")
+    (tmp_path / "front.png").write_bytes(image_bytes(250))
+    srcfile.with_suffix(".lrc").write_text("[55:55.99]wrong recording")
+    monkeypatch.setenv("DISCOGS_TOKEN", "local")
+    def get(url, **kw):
+        if url == meta.MB:
+            return Result(b"broken response")
+        if url.endswith("database/search"):
+            return Result({"results": [{"id": 12, "title": "Band - Music"}]})
+        if url.endswith("/releases/12"):
+            return Result({"year": 1990, "tracklist": [{"title": "Intro"}],
+                           "images": [{"type": "primary", "uri": "https://i.discogs.com/cover"}]})
+        if url.endswith("/cover"):
+            return Result(image_bytes(1250))
+        track = dict(artistName="Band", trackName="Intro", duration=2., syncedLyrics="[00:01.000]some words")
+        if url == meta.LRCLIB + "get":
+            return Result(dict(track, duration=44))
+        assert url == meta.LRCLIB + "search"
+        return Result([dict(track, artistName="Other Band"), track])
+    cat = meta.Catalog(False, get=get)
+    data = cat.album(tmp_path, [srcfile], "Band", "Music", tmp_path)
+    assert data["metadata_source"] == "Discogs" and data["cover"]["width"] == 1250
+    release = SimpleNamespace(data=data, path=tmp_path)
+    result = meta.tag(srcfile, target, release, 1, 1, 2., cat)
+    tags = FLAC(target)
+    assert tags["title"] == ["Intro"] and tags["discogs_release_id"] == ["12"]
+    assert result["synced"] and result["lyrics_source"] == "LRCLIB"
+    assert tags["syncedlyrics"][0] == target.with_suffix(".lrc").read_text().strip()
+    assert tags.pictures[0].width == 1250 and tags.pictures[0].height == 1250
+
+
+def test_cover_archive_and_genius_fallback_never_marked_synced(tmp_path, monkeypatch):
+    monkeypatch.setenv("GENIUS_ACCESS_TOKEN", "local")
+    monkeypatch.setattr(meta.time, "sleep", lambda t: None)
+    album_id = "abcd1234-1234-4321-9210-abcd12345678"
+    def get(url, **kw):
+        if url == meta.MB:
+            row = {"id": album_id, "title": "Music", "artist-credit": [{"name": "Band"}]}
+            return Result({"releases": [None, row]})
+        if url == meta.MB + album_id:
+            return Result({"media": [{"tracks": [{"title": "Intro"}]}]})
+        if url.endswith("/front-1200"):
+            return Result(image_bytes(1200))
+        if url == meta.GENIUS:
+            return Result({"response": {"hits": [{"result": {"primary_artist": {"name": "Band"},
+                "title": "Intro", "url": "https://genius.com/demo"}}]}})
+        if url == "https://genius.com/demo":
+            return Result((FIXTURES / "genius_lyrics.html").read_bytes())
+        return Result({}, 404)
+    catalog = meta.Catalog(False, get=get)
+    path = tmp_path / "01.wav"
+    wavfile.write(path, 8000, np.zeros(8000, dtype="i2"))
+    data = catalog.album(tmp_path, [path], "Band", "Music", tmp_path)
+    assert data["mbid"] == album_id and data["cover"]["source"] == "Cover Art Archive"
+    origin, synced, plain = catalog.lyrics(path, dict(artist="Band", title="Intro", album="Music"), 2)
+    assert origin == "Genius" and synced is None
+    assert plain == "A test line\nSome words end\nSecond section"
+
+
+@pytest.mark.parametrize("bad", ["no timing", "[ar:artist]", "[10:00.00]wrong track",
+                                  "[00:05]later\n[00:01]earlier", "[00:65]bad"])
+def test_bad_timestamps(bad):
+    assert meta.synced(bad, 10.) is None
+
+
+def test_tracker_download_rejected_edition_then_resume_without_reacquisition(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from rnext.album.pipeline import Request, _locate
+    from rnext.album.store import State
+
+    query = "Accept - Balls to the Wall"
+    calls = []
+    class Client:
+        def search(self, title):
+            assert title == query
+            return SimpleNamespace(text=(FIXTURES / "tracker_editions.html").read_text())
+
+        def view_topic(self, number):
+            return SimpleNamespace(text=(FIXTURES / "topic_music_24bit.html").read_text())
+
+        def download_torrent(self, url, dest):
+            assert url.startswith(src.FORUM + "dl.php?t=")
+            Path(dest).write_text(url.split("=")[-1])
+
+    def download(source, target):
+        tid = Path(source).read_text()
+        calls.append(tid)
+        target.mkdir()
+        if tid == "145":
+            (target / "01.flac").write_bytes(b"malformed stream")
+        else:
+            wavfile.write(target / "01.wav", 8000, np.zeros(8000, dtype="i2"))
+
+    monkeypatch.setattr(src, "RTClient", Client)
+    monkeypatch.setattr(src, "download_torrent", download)
+    request = Request(query, str(tmp_path / "delivery"), library=str(tmp_path / "empty"),
+                      drive=False, tracker=True)
+    for _ in range(2):
+        with State(tmp_path / "state") as state, state.run(asdict(request)) as job:
+            _, items, ranking, _ = _locate(state, job, request)
+            assert len(items) == 1 and ranking["topic"] == "148"
+            assert ranking["editions"][0]["reasons"][0] == "corrupt_or_unreadable"
+    assert calls == ["145", "148"]
+
+
+def test_inbox_lookup_and_discs(tmp_path):
+    root = tmp_path / "Band" / "Dreams"
+    for disc in ("CD2", "CD10", "CD1"):
+        directory = root / disc
+        directory.mkdir(parents=True)
+        (directory / "01.flac").touch()
+    assert src.local_editions("Band - Dreams", tmp_path) == [root]
+    assert [t.parent.name for t in src.editions(root)[0][1]] == ["CD1", "CD2", "CD10"]
+    (tmp_path / "Other Band/Dreams").mkdir(parents=True)
+    with pytest.raises(ValueError, match="ambiguous"):
+        src.local_editions("Dreams", tmp_path)

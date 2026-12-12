@@ -373,6 +373,9 @@ def _score_version(facts: dict) -> dict:
 
 def _seeder_bonus(row: dict, flags: list[str]) -> float:
     """Seeders decide whether the release is reachable: dead ones are flagged."""
+    if row.get("availability") == "unknown" and row.get("seeders") is None:
+        flags.append("seeders_unknown")
+        return 0.
     seed = row.get("seeders") or 0
     if seed <= 0:
         flags.append("dead")
