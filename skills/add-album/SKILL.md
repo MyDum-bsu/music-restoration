@@ -5,10 +5,10 @@ description: "Add an album through the full music-restoration pipeline, or resum
 
 # Add an album
 
-Use `mr` from the installed environment, or `./mr` at the repository root.
-For a symlink installation, resolve this file and go up from
-`skills/add-album/` to the checkout. Run
-`mr doctor` once on a new worker. It checks the local tools, key file and
+Use `./mr` at the repository root or `mr` from the installed environment.
+Resolve a linked skill to `skills/add-album/` and go up two directories.
+On an unconfigured checkout, run `./install.sh --venv add-album music-care`
+once. Run `./mr doctor` on a new worker. It checks the local tools, key file and
 30 TB Drive without a paid request. Colab and ADB are optional. A readable
 key alone cannot establish available credit.
 
@@ -32,8 +32,8 @@ The default runs CPU restoration and sends only changed candidates and their
 original excerpts (up to 15 seconds each) to the native critic, capped at $2 per job.
 Honor lower caps with `--qa-budget-usd`. For a requested longer CPU solve,
 `--extended-declip` raises the budget from 400 to 640 iterations per damaged
-block. Use `--colab-cu N` only for a
-budgeted GPU run (one T4, 4–10 CU). For a disconnected local job use
+block. Use `--colab-cu N` only for a budgeted GPU run (one T4, 4–10 CU).
+For a disconnected local job use
 `--offline` and `mr doctor --offline`. Its mock provides no listening evidence.
 
 - After interruption run `mr status`, then `mr resume JOB` with the same
