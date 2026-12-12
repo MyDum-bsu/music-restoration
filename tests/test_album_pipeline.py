@@ -162,6 +162,32 @@ def test_metallic_veto_injected_after_actual_repair(tmp_path):
     np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next((tmp_path / "out").glob("*.flac")))[0])
 
 
+def test_required_sidecars_can_be_added_without_repeating_qa(tmp_path, monkeypatch):
+    x = _clean_music_signal(9247, RATE, 3, percussive=True) * .74
+    source = track(x.clip(-.23, .23), tmp_path / "in" / "01 - Tide.flac")
+    dest = tmp_path / "release"
+    request = offline(source.parent, dest, require_metadata=True)
+    with State(tmp_path / "state") as state:
+        with pytest.raises(ValueError, match="verified artwork"):
+            process(state, request)
+        assert not dest.exists()
+        previous = state.config()
+        assert Request(**previous).require_metadata
+        monkeypatch.setattr(quality, "listen", lambda *a: pytest.fail("duplicate listening request"))
+        monkeypatch.setattr(quality, "tune", lambda *a, **kw: pytest.fail("duplicate restoration"))
+        Image.new("RGB", (1000, 1000), "teal").save(source.parent / "front.png")
+        with pytest.raises(ValueError, match="synced lyrics"):
+            process(state, Request(**previous))
+        assert not dest.exists()
+        source.with_suffix(".lrc").write_text("[00:00.00]A line\n[00:01.00]A second line\n")
+        result = process(state, Request(**previous))
+        assert result["processed"] == result["synced"] == 1 and result["cover"]["width"] == 1000
+        assert result["critic_status"] == {"offline_mock": 1}
+        assert process(state, Request(**previous)) == result
+        assert state.db.execute(
+            "SELECT DISTINCT attempts FROM steps WHERE stage IN (?,?,?)", STAGES[1:4]).fetchall() == [(1,)]
+
+
 def test_clean_headroom_conflict_blocks_then_explicit_uniform_trim(tmp_path):
     t = np.arange(RATE) / RATE
     x = np.sin(2*np.pi*337*t)[:, None] * .97
