@@ -84,27 +84,51 @@ class Pair:
     info: dict
 
 
-def worst_delta_pair(original, candidate, sr: int) -> Pair:
-    """Maximize 15 s energy of the gain-aligned residual, keeping stereo differences."""
-    x, y = pcm64(original, sr), pcm64(candidate, sr)
+def _comparison_window(x, y, sr):
+    """Find the most changed interval on the native sample grid in bounded space."""
     if x.shape != y.shape:
         raise ValueError("unaligned audio comparison")
-    width = min(len(x), 15 * sr)
-    # Remove one global level change. Integrate in small blocks so a full track
-    # needs only one score per 10 ms, even on high-resolution releases.
-    scale = np.einsum("ij,ij->", x, y) / max(1e-30, np.einsum("ij,ij->", y, y))
-    hop = max(1, sr // 100)
-    scores = []
-    for start in range(0, len(x), 1000 * hop):
-        sl = slice(start, start + 1000 * hop)
-        delta = x[sl] - scale * y[sl]
-        scores.extend(np.add.reduceat(np.einsum("ij,ij->i", delta, delta),
-                                      np.arange(0, len(delta), hop)))
-    integral = np.cumsum([0., *scores])
-    span = min(len(scores), math.ceil(width / hop))
-    start = min(len(x) - width, int(np.argmax(integral[span:] - integral[:-span])) * hop)
+    if x.ndim != 2 or not x.size:
+        raise ValueError("expected nonempty PCM")
+    # One least-squares gain for the entire pair. Validate both full tracks,
+    # without materializing two float64 copies of a high-resolution album side.
+    block = 262144
+    xy = yy = 0.
+    for pos in range(0, len(x), block):
+        sl = slice(pos, pos + block)
+        a, b = pcm64(x[sl], sr), pcm64(y[sl], sr)
+        xy += np.einsum("ij,ij->", a, b)
+        yy += np.einsum("ij,ij->", b, b)
+    scale = xy / max(1e-30, yy)
+    width = min(len(x), 15 * int(sr))
+
+    def power(begin, count):
+        sl = slice(begin, begin + count)
+        diff = x[sl].astype(np.float64, copy=False) - scale * y[sl].astype(np.float64, copy=False)
+        return np.einsum("ij,ij->i", diff, diff)
+
+    # E[i+1] - E[i] equals entering power minus leaving power. Integrating
+    # those differences scores every possible window relative to E[0].
+    start = 0
+    best = running = 0.
+    for pos in range(0, len(x) - width, block):
+        count = min(block, len(x) - width - pos)
+        change = power(pos + width, count) - power(pos, count)
+        np.cumsum(change, out=change)
+        index = int(np.argmax(change))
+        if running + change[index] > best:
+            start = pos + index + 1
+            best = running + change[index]
+        running += change[-1]
+    return start, width
+
+
+def worst_delta_pair(original, candidate, sr: int) -> Pair:
+    """Maximize 15 s energy of the gain-aligned residual, keeping stereo differences."""
+    x, y = np.asarray(original), np.asarray(candidate)
+    start, width = _comparison_window(x, y, sr)
     offset = start / sr
-    x, y = x[start:start + width], y[start:start + width]
+    x, y = pcm64(x[start:start + width], sr), pcm64(y[start:start + width], sr)
     if sr > 48000:
         gcd = math.gcd(sr, 48000)
         x, y = [resample_poly(a, 48000 // gcd, sr // gcd, axis=0) for a in (x, y)]

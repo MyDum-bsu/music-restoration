@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -177,6 +178,54 @@ def test_metallic_veto_injected_after_actual_repair(tmp_path):
     assert row["critic"]["defects"] == ["metallic_sheen"]
     assert not row["listening"]["abx"] and row["qc"]["bit_exact_pcm"]
     np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next((tmp_path / "out").glob("*.flac")))[0])
+
+
+def test_late_metallic_residue_is_present_in_the_vetoed_audio_only(tmp_path, monkeypatch):
+    """Inject a known FM residue upstream of the DSP gates. Inspect the exported WAVs."""
+    t = np.arange(20*RATE) / RATE
+    source = track((.26*np.sin(2*np.pi*440*t) + .027)[:, None], tmp_path / "in/01.flac")
+    request = offline(source, tmp_path / "out")
+    propose = quality.propose
+
+    def with_residue(*args, **kwargs):
+        y, mask, info = propose(*args, **kwargs)
+        # Simulate an objectionable narrow-band stem artifact on an otherwise
+        # valid DC correction. The first 15 seconds contain no such residue.
+        envelope = np.clip(np.minimum(t - 17, 19 - t)*50, 0., 1.)
+        y[:, 0] += .015*envelope*np.sin(2*np.pi*4700*t + 14*np.sin(2*np.pi*2*t))
+        return y, mask, info
+
+    def residue_level(blob):
+        rate, data = wavfile.read(io.BytesIO(blob))
+        assert rate == RATE and len(data) == 15*RATE
+        # This fixture has a known isolated band. A listener's ability to
+        # identify an artifact in arbitrary music is a separate question.
+        bins = np.fft.rfftfreq(len(data), 1/rate)
+        spectrum = np.fft.rfft(data / 32768.) / len(data)
+        return np.linalg.norm(spectrum[(bins > 4500) & (bins < 4900)])
+
+    reviewed = []
+
+    class ResidueProbe(OfflineCritic):
+        def listen(self, track, pair):
+            reviewed.append(track)
+            # Include the complete full-strength interval between the two 20 ms ramps.
+            assert pair.info["start_seconds"] + pair.info["seconds"] >= 18.98
+            assert residue_level(pair.a) < .0001
+            assert residue_level(pair.b) > .001
+            return super().listen(track, pair)
+
+    monkeypatch.setattr(quality, "propose", with_residue)
+    critic = ResidueProbe({"001": ["metallic_sheen"]})
+    with State(tmp_path / "state") as state:
+        result = process(state, request, critic=critic)
+        assert process(state, request, critic=critic) == result
+        assert state.db.execute("SELECT count(*) FROM ledger").fetchone() == (0,)
+    assert result["vetoes"] == reviewed == ["001"]
+    assert result["processed"] == 0
+    out = tmp_path / "out"
+    assert not list(out.rglob("*.wav"))
+    np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next(out.glob("*.flac")))[0])
 
 
 def test_provider_credit_failure_preserves_the_whole_release_without_retry(tmp_path, monkeypatch):

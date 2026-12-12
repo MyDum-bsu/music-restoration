@@ -15,7 +15,7 @@ import requests
 
 from rnext.album.critic import (
     MAX_USD_MICRO, MODEL, RESERVE_USD_MICRO, RESPONSES, NativeCritic, OfflineCritic,
-    Pair, api_key, worst_delta_pair,
+    Pair, _comparison_window, api_key, worst_delta_pair,
 )
 from rnext.album.store import BudgetExceeded, State, STAGES, exclusive
 
@@ -40,6 +40,42 @@ def test_worst_loudness_matched_stereo_not_loudest(excerpt):
             assert wav.getnframes() == wav.getframerate() * 15
     assert OfflineCritic().listen("x", excerpt)["usd_micro"] == 0
     assert not OfflineCritic({"x": ["metallic_sheen"]}).listen("x", excerpt)["accepted"]
+
+
+@pytest.mark.parametrize("sr", [8000, 11025, 44100, 48000, 96000])
+def test_only_one_window_can_include_both_off_grid_transients(sr):
+    start, width = 17*sr + 13, 15*sr
+    signal = .23*np.cos(2*np.pi*371*np.arange(33*sr + 19)/sr)
+    x = np.column_stack([signal, signal]).astype("f")
+    y = x.copy()
+    # The extra energy cancels in mono. Both boundary samples must be kept
+    # even at rates where a 10 ms hop is not an integer number of samples.
+    y[[start, start + width - 1]] += np.array([.41, -.41], dtype="f")
+    pair = worst_delta_pair(x, y, sr)
+    assert round(pair.info["start_seconds"] * sr) == start
+    assert pair.info["seconds"] == 15 and pair.info["rate"] == min(48000, sr)
+    assert abs(np.diff(pair.info["levels_db"])[0]) < .1
+
+
+def test_window_matches_full_energy_scan_including_last_partial_block():
+    sr = 8000
+    rng = np.random.default_rng(559)
+    x = rng.standard_normal((725761, 2), dtype=np.float32)
+    y = .48*x + rng.standard_normal(x.shape, dtype=np.float32)*.07
+    width = 15*sr
+    for end_event in (False, True):
+        if end_event:
+            y[-1, 0] += 500
+        a, b = x.astype(float), y.astype(float)
+        scale = np.sum(a*b) / np.sum(b*b)
+        prefix = np.r_[0., np.cumsum(((a - scale*b)**2).sum(axis=1))]
+        expected = np.argmax(prefix[width:] - prefix[:-width])
+        assert _comparison_window(x, y, sr) == (expected, width)
+        if end_event:
+            assert expected == len(x) - width
+    y[-1, 0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        _comparison_window(x, y, sr)
 
 
 def test_short_mono_and_silence():
