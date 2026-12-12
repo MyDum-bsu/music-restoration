@@ -79,12 +79,17 @@ raise SystemExit(main(sys.argv[1:]))
     stopped, = json.loads(subprocess.check_output(
         [str(ROOT / "mr"), "status", "--work-dir", str(state), "--json"], cwd=ROOT))["jobs"]
     assert stopped["status"] == "interrupted" and stopped["exposure_micro"] == {"USD": 0, "CU": 0}
+    assert stopped["pending"] == [{"stage": STAGES[2], "unit": "001", "attempts": 1,
+                                    "status": "interrupted", "error": None}]
+    assert stopped["checkpoints"] == stopped["attempts"] == stopped["complete"] + 1
     resume = [str(ROOT / "mr"), "resume", "--work-dir", str(state), "--json"]
     first = json.loads(subprocess.check_output(resume, cwd=ROOT))
     assert first["processed"] == 1 and first == json.loads(subprocess.check_output(resume, cwd=ROOT))
     with State(state) as saved:
         # Default requests keep the original v4 fingerprint and its ledger.
         assert "extended_declip" not in saved.config(first["job"])
+        done, = saved.jobs()
+        assert done["pending"] == [] and done["attempts"] == done["complete"] + 1
         rows = saved.db.execute("SELECT unit, attempts, status FROM steps WHERE stage=?",
                                 (STAGES[2],)).fetchall()
         blocks = [r for r in rows if r[0].startswith("001-block-")]

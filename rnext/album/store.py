@@ -139,14 +139,23 @@ class State:
     def jobs(self):
         """Summarize saved work without exposing settings or embedded responses."""
         rows = self.db.execute("""SELECT j.id,j.config,j.status,
-              count(CASE WHEN s.status='done' THEN 1 END),count(s.unit)
+              count(CASE WHEN s.status='done' THEN 1 END),count(s.unit),coalesce(sum(s.attempts),0)
               FROM jobs AS j LEFT JOIN steps AS s ON j.id=s.job
               GROUP BY j.id ORDER BY j.updated DESC""")
-        return [{"job": job, "name": json.loads(config).get("name"), "status": self._status(job, status),
-                 "complete": done, "checkpoints": total,
-                 "exposure_micro": {k: self.exposure(job, k) for k in ("USD", "CU")},
-                 "spend_or_reserved_micro": {k: self.spent(job, k) for k in ("USD", "CU")}}
-                for job, config, status, done, total in rows]
+        results = []
+        for job, config, recorded, done, total, attempts in rows:
+            status = self._status(job, recorded)
+            unfinished = self.db.execute(
+                "SELECT stage,unit,status,attempts,error FROM steps WHERE job=? AND status!='done' ORDER BY rowid",
+                (job,))
+            pending = [{"stage": stage, "unit": unit, "attempts": count, "error": error,
+                        "status": "interrupted" if status == "interrupted" and state == "running" else state}
+                       for stage, unit, state, count, error in unfinished]
+            results.append({"job": job, "name": json.loads(config).get("name"), "status": status,
+                            "complete": done, "checkpoints": total, "attempts": attempts, "pending": pending,
+                            "exposure_micro": {k: self.exposure(job, k) for k in ("USD", "CU")},
+                            "spend_or_reserved_micro": {k: self.spent(job, k) for k in ("USD", "CU")}})
+        return results
 
     def config(self, job=None) -> dict:
         row = self.db.execute(
