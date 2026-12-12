@@ -212,6 +212,31 @@ def test_publish_recovers_at_device_and_does_not_repeat_rescans(tmp_path, packag
     assert fake.calls["copy"] == 1 and len(handset.scans) == 4
 
 
+@pytest.mark.parametrize("occupied", ["local", "drive", "phone"])
+def test_new_job_will_not_spend_on_an_occupied_destination(tmp_path, monkeypatch, occupied):
+    fake, handset = Rclone(), Android()
+    remote = delivery.Drive("gdrive:private", runner=fake, binary="mock-rclone")
+    phone = delivery.Phone(runner=handset, binary="mock-adb")
+    dest = tmp_path / "release"
+    request = pipeline.Request("Test - Conflict", str(dest), cu_micro=4_000_000, phone="demo")
+    if occupied == "local":
+        dest.mkdir()
+        (dest / "report.json").write_text("{}")
+    elif occupied == "drive":
+        fake.files[remote.destination(request.name)] = {"test": b"keep"}
+    else:
+        handset.roots.add(phone.destination(request.name))
+    cleanup = []
+    monkeypatch.setattr(pipeline, "recover_interrupted", lambda: cleanup.append(True))
+    monkeypatch.setattr(pipeline, "_locate", lambda *args: pytest.fail("reached acquisition"))
+    with State(tmp_path / "state") as state:
+        with pytest.raises(FileExistsError, match="refusing to overwrite"):
+            pipeline.process(state, request, drive_client=remote, phone_client=phone)
+        job, = state.jobs()
+        assert job["attempts"] == 0 and not any(job["exposure_micro"].values())
+    assert cleanup == [True] and not fake.calls["copy"] and not handset.pushes
+
+
 def test_local_partial_write_then_resume_does_not_recopy_verified_files(tmp_path, package, monkeypatch):
     root, hashes = package
     dest = tmp_path / "published"

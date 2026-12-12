@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 from typing import Callable, Iterator
@@ -186,6 +187,22 @@ class State:
         with self.db:
             self.db.execute("UPDATE jobs SET status='done',result=? WHERE id=?",
                             (canonical(result), job))
+
+    def recorded_bundle(self, job: str, *, finished=False) -> Artifact | None:
+        """Read the saved publication manifest. Callers still verify the files they use."""
+        row = self.db.execute(
+            """SELECT s.signature, s.receipt, j.status FROM steps s JOIN jobs j ON j.id=s.job
+               WHERE s.job=? AND s.stage=? AND s.unit='bundle' AND s.status='done'""",
+            (job, STAGES[-1])).fetchone()
+        if row is None or (finished and row[2] != "done"):
+            return None
+        signature, raw, _ = row
+        receipt = json.loads(raw)
+        if (not re.fullmatch(r"[0-9a-f]{24}", job) or not re.fullmatch(r"[0-9a-f]{64}", signature)
+                or receipt["signature"] != signature):
+            raise ValueError("invalid bundle signature")
+        return Artifact(self.root / job / STAGES[-1] / signature / "artifacts",
+                        receipt["data"], receipt["files"])
 
     def pin(self, job: str, name: str, identity):
         """Bind a mutable external identity before spending or writing to it."""

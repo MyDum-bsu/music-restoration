@@ -4,28 +4,21 @@ from __future__ import annotations
 import json
 import re
 
-from rnext.album.store import STAGES, State
+from rnext.album.store import State
 from rnext.cloud.metrics import sha256_file
 
 
 def _key(state, job):
     """Use only the committed private key. Never trust a path supplied by a ballot."""
-    row = state.db.execute(
-        """SELECT s.signature, s.receipt FROM steps s JOIN jobs j ON j.id=s.job
-           WHERE s.job=? AND s.stage=? AND s.unit='bundle'
-           AND s.status='done' AND j.status='done'""", (job, STAGES[-1])).fetchone()
-    if row is None:
+    bundle = state.recorded_bundle(job, finished=True)
+    if bundle is None:
         raise ValueError("no completed album for this ballot in the selected work directory")
-    signature, raw = row
-    receipt = json.loads(raw)
-    if not re.fullmatch(r"[0-9a-f]{64}", signature) or receipt["signature"] != signature:
-        raise ValueError("invalid bundle signature")
-    path = state.root / job / STAGES[-1] / signature / "artifacts/abx-key.json"
-    files = receipt["files"]
+    path = bundle.path / "abx-key.json"
+    files = bundle.files
     if path.is_symlink() or not path.is_file() or sha256_file(path) != files["abx-key.json"]:
         raise ValueError("missing or damaged private ABX key")
     key = json.loads(path.read_text(encoding="utf-8"))
-    if not key or len(key) != receipt["data"]["abx_trials"]:
+    if not key or len(key) != bundle.data["abx_trials"]:
         raise ValueError("no valid blind trials for this album")
     return key, files
 

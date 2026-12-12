@@ -204,10 +204,17 @@ class Drive:
         """A missing release is recoverable. A changed release is a conflict."""
         return self._exists(uri) and self.verify(root, uri, hashes)
 
+    def destination(self, album):
+        return drive.build_remote_uri("Albums/" + drive.album_name(component(album)), self.base)
+
+    def require_vacant(self, album):
+        if self._exists(self.destination(album)):
+            raise FileExistsError("refusing to overwrite an existing Drive release")
+
     def publish(self, root, album, hashes):
         info = self.account()
-        label = drive.album_name(component(album))
-        uri = drive.build_remote_uri("Albums/" + label, self.base)
+        label = component(album)
+        uri = self.destination(album)
         if not self._exists(uri):
             size = sum((root / rel).stat().st_size for rel in hashes)
             if info["free_bytes"] is not None and info["free_bytes"] < size:
@@ -277,8 +284,16 @@ class Phone:
     def existing(self, dest, hashes):
         return self._exists(dest) and self.verify(dest, hashes)
 
+    @staticmethod
+    def destination(album):
+        return "/sdcard/Music/" + component(album)
+
+    def require_vacant(self, album):
+        if self._exists(self.destination(album)):
+            raise FileExistsError("refusing to overwrite an existing phone release")
+
     def publish(self, root, album, hashes):
-        dest = "/sdcard/Music/" + component(album)
+        dest = self.destination(album)
         media = self.media(hashes)
         if not self._exists(dest):
             stage = "/sdcard/Music/.upload-" + fingerprint([album, media])[:24]

@@ -16,7 +16,7 @@ from rnext.album import delivery, masters, metadata, peaks, quality, report, sou
 from rnext.album.blocks import checkpoint_solver
 from rnext.album.critic import MAX_USD_MICRO, NativeCritic, OfflineCritic
 from rnext.album.gpu import recover_interrupted, run_neural
-from rnext.album.store import STAGES, State, inventory
+from rnext.album.store import STAGES, State, exclusive, fingerprint, inventory
 from rnext.cloud.colab_worker import write_flac24
 from rnext.cloud.metrics import sha256_file
 from rnext.dsp.mastering import DEFAULT_ITERATIONS, EXTENDED_ITERATIONS
@@ -303,17 +303,30 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
     dest = Path(request.dest)
     if not dest.is_absolute() or state.root.is_relative_to(dest.resolve()):
         raise ValueError("use an absolute delivery directory separate from private state")
-    with state.run(request.saved_config()) as job:
+    # Different options create different job IDs and budgets. Serialize jobs
+    # competing for the same local destination before either can spend.
+    lock = state.root / ("dest-" + fingerprint(str(dest.resolve())) + ".lock")
+    with exclusive(lock), state.run(request.saved_config()) as job:
         notify(DISCOVER, job)
         if request.cu_micro:
             recover_interrupted()
+        previous = state.recorded_bundle(job)
+        if dest.exists() or dest.is_symlink():
+            report_file = dest / "report.json"
+            if (not previous or dest.is_symlink() or report_file.is_symlink() or not report_file.is_file()
+                    or sha256_file(report_file) != previous.files.get("release/report.json")):
+                raise FileExistsError(f"refusing to overwrite different release at {dest}")
         if request.drive and not request.offline:
             drive_client = drive_client or delivery.Drive()
             drive_client.account()
             state.pin(job, "Drive destination", drive_client.base)
+            if not previous:
+                drive_client.require_vacant(request.name)
         if request.phone is not None:
             phone_client = phone_client or delivery.Phone(request.phone or None)
             state.pin(job, "ADB device", phone_client.serial)
+            if not previous:
+                phone_client.require_vacant(request.name)
         root, tracks, ranking, selected = _locate(state, job, request, drive_client)
         notify(DIAGNOSE, job)
         for t in tracks:

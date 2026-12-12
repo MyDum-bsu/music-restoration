@@ -21,7 +21,7 @@ from research.corpus_synth import _clean_music_signal
 from rnext.album import abx, preflight, quality
 from rnext.album.critic import OfflineCritic
 from rnext.album.pipeline import Request, process
-from rnext.album.store import Artifact, STAGES, State, inventory
+from rnext.album.store import Artifact, LeaseBusy, STAGES, State, inventory
 from rnext.cloud.colab_worker import write_flac24
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +99,30 @@ def test_periodic_ambiguous_peaks_never_reach_a_solver_or_critic(tmp_path, monke
     assert all(t["diagnosis"]["ambiguous_samples"] > 0 for t in doc["tracks"])
     for original, output in zip(originals, sorted(dest.glob("*.flac")), strict=True):
         np.testing.assert_array_equal(quality.decode(original)[0], quality.decode(output)[0])
+
+
+def test_competing_jobs_stop_before_solve_and_publication_can_resume(tmp_path, monkeypatch):
+    src, dest = tmp_path / "in", tmp_path / "out"
+    track(_clean_music_signal(6225, RATE, 1.)*.5 + .03, src / "01.flac")
+    request = offline(src, dest)
+    competitor = replace(request, extended_declip=True)
+    with State(tmp_path / "state") as state:
+        def contend(stage, job):
+            if stage == STAGES[0]:
+                with pytest.raises(LeaseBusy):
+                    process(state, competitor)
+
+        result = process(state, request, progress=contend)
+        assert result["processed"] == 1
+        hashes = inventory(dest)
+        monkeypatch.setattr(quality, "tune", lambda *a, **k: pytest.fail("duplicate restoration"))
+        monkeypatch.setattr(quality, "listen", lambda *a: pytest.fail("duplicate listening request"))
+        with pytest.raises(FileExistsError, match="refusing to overwrite"):
+            process(state, competitor)
+        assert process(state, request) == result and inventory(dest) == hashes
+        (dest / "report.json").write_text("{}")
+        with pytest.raises(FileExistsError, match="refusing to overwrite"):
+            process(state, request)
 
 
 def test_album_gapless_clip_dc_phase_lyrics_and_abx(tmp_path, monkeypatch):
