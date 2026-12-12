@@ -1,0 +1,23 @@
+{
+  "listening": "offline_mock",
+  "checkpoints": 18,
+  "attempts": 21,
+  "solver_blocks": 1,
+  "kills": 37,
+  "kills_by_stage": {
+    "discover_and_rank_editions": 4,
+    "forensic_diagnose_per_track": 4,
+    "tune_and_restore": 6,
+    "dsp_and_native_audio_qa_gate": 6,
+    "tag_hires_cover_synced_lyrics": 12,
+    "atomic_deliver": 5
+  },
+  "source_unchanged": true,
+  "publication_unchanged": true,
+  "replay_identical": true,
+  "sqlite_integrity": "ok",
+  "exposure_micro": {
+    "USD": 0,
+    "CU": 0
+  }
+}
