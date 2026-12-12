@@ -1,8 +1,31 @@
 # Setup: from a fresh clone to a working restoration run
 
-The product is agent-native: an agent session with the skills in `skills/` drives
-`scripts/`. Everything below is what those scripts need; nothing is installed
-into the system except the external tools.
+## Add an album with v4
+
+From a fresh POSIX checkout with Python 3.10+, FFmpeg and FFprobe installed,
+run the following once.
+
+```bash
+./install.sh --venv add-album music-care
+source .venv/bin/activate
+mr doctor
+```
+
+The default command needs the private 30 TB `gdrive:` account in rclone and
+`OPENAI_API_KEY` in `~/.config/darkfactory/openai-api.env`. The preflight
+checks configuration without spending. A readable key does not establish
+credit. Colab and ADB are optional. Keep `MR_STATE_DIR` on local POSIX storage
+with room for the input, processing checkpoints and release.
+
+Put a release under `inbox/Artist - Album/` in the configured data root, or
+use private Drive intake. Run `mr add-album "Artist - Album"`. This allows
+native listening up to $2 per job and publishes to the private Drive.
+For a disconnected trial use `mr doctor --offline` and
+`mr add-album "Artist - Album" --offline --source ./input --out ./release`.
+Use `mr status` and `mr resume JOB` with the same work directory after
+interruption. See the [v4 cutover report](MR_V4_CUTOVER.md) for source
+selection, budgets, checks and recovery. The sections below also cover
+the standalone tools.
 
 ## 1. Requirements
 
@@ -91,25 +114,26 @@ Two rules that save an hour of guessing:
 
 ## 4. Workspace: where releases and temp data live
 
-`config/workspace.json` holds the only machine-specific settings:
+`config/workspace.json` controls the workspace. The installer creates it
+if absent, using `RESTORE_DATA_ROOT` or `~/music-restoration-data`.
 
 ```json
 {
   "data_root": "<a writable directory, ideally a separate drive>",
   "budget_bytes": 42949672960,
-  "dirs": {"torrents": "torrents", "corpus": "corpus", "abx": "abx", "cache": "cache"}
+  "dirs": {"inbox": "inbox", "restored": "restored", "torrents": "torrents",
+           "corpus": "corpus", "abx": "abx", "cache": "cache"}
 }
 ```
 
-Start from the portable template `config/workspace.example.json`, copy it to
-`config/workspace.json` and set `data_root`. `rnext/workspace.py` refuses to
-work with a missing `data_root` or an unknown directory kind, and the 40 GiB
-budget is enforced before every download.
+For manual setup copy `config/workspace.example.json` to
+`config/workspace.json` and set `data_root`. The workspace rotator uses
+the configured byte budget. Album state and publication need separate space.
 
 `~/.config/music-restoration/config.env` (see `config.env.example`) holds
 optional overrides such as `MR_PHONE_DIR`.
 
-## 5. First run
+## 5. Standalone local tools
 
 ```bash
 python3 scripts/audio_measure.py "album/"                  # what is this file, really

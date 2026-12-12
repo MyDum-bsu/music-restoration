@@ -141,12 +141,10 @@ python3 scripts/evaluate_album.py --src "album/" --restored "out/album-candidate
   --out "eval/album-candidate"
 ```
 
-One command measures both sides with the same instrument, applies a verdict
-ladder declared before the data (true-peak ceiling on our output first, then a
-DR gap, then click-like jumps; loudness never votes), lifts `report.json`
-statuses and renders `REPORT.md` with the systematic shifts and the limits of
-the metrics. Which command answers which question:
-[docs/evaluation.md](docs/evaluation.md).
+This evaluator measures both sides with the same instrument. It checks the
+candidate peak limit first, then compares click-like jumps. DR and loudness are
+descriptive. The resulting `REPORT.md` includes runner statuses, systematic
+shifts and the limits of the metrics. See the [evaluation guide](docs/evaluation.md).
 
 Phone delivery is a separate requested stage; verify device-side hashes.
 Preserve the original source, provenance and processing report.
