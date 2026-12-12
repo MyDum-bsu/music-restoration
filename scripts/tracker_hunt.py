@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bs4 import BeautifulSoup  # noqa: E402
 
-from rnext.planner import score_facts  # noqa: E402
+from rnext.planner import score_facts, video_source  # noqa: E402
 from rnext.rtclient import RTClient  # noqa: E402
 
 # Unit labels on the tracker also come in Russian (Cyrillic below is
@@ -96,20 +96,7 @@ def parse_video(text: str, title: str) -> dict:
     d: dict = {"kind": "video"}
     m = re.search(r"\b(2160p|1080p|720p|480p|4k|uhd)\b", low)
     d["resolution"] = (m.group(1) if m else "?").upper()
-    if re.search(r"\bbdremux\b|bd-remux|remux", low):
-        d["source"] = "BDRemux"
-    elif re.search(r"bdrip|brrip|bd-rip", low):
-        d["source"] = "BDRip"
-    elif re.search(r"web-?dl|webdl", low):
-        d["source"] = "WEB-DL"
-    elif re.search(r"web-?rip|webrip", low):
-        d["source"] = "WEBRip"
-    elif re.search(r"hdtv|dvb", low):
-        d["source"] = "HDTV"
-    elif re.search(r"dvdrip|dvd-rip", low):
-        d["source"] = "DVDRip"
-    else:
-        d["source"] = "?"
+    d["source"] = video_source(t)
     for codec in ("x265", "hevc", "h.265", "x264", "h.264", "av1", "xvid"):
         if codec in low:
             d["codec"] = codec

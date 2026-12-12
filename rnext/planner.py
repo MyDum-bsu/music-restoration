@@ -128,7 +128,17 @@ MUSIC_SOURCE_WEIGHT = {
     "hi-res (24-bit)": 30, "WEB (digital release)": 25, "CD": 25, "vinyl/DSD": 5,
 }
 VIDEO_RESOLUTION_WEIGHT = {"2160P": 40, "4K": 40, "UHD": 40, "1080P": 25, "720P": 10}
-VIDEO_SOURCE_WEIGHT = {"BDRemux": 30, "BDRip": 20, "WEB-DL": 22, "WEBRip": 12, "HDTV": 5}
+# Tracker titles can mention multiple source formats. Keep the precedence,
+# canonical spelling and score together so parsing cannot drift from ranking.
+VIDEO_SOURCES = (
+    (r"remux", "BDRemux", 30),
+    (r"bd-?rip|brrip", "BDRip", 20),
+    (r"web-?dl", "WEB-DL", 22),
+    (r"web-?rip", "WEBRip", 12),
+    (r"hdtv|dvb", "HDTV", 5),
+    (r"dvd-?rip", "DVDRip", 0),
+)
+VIDEO_SOURCE_WEIGHT = {name: weight for _, name, weight in VIDEO_SOURCES if weight}
 LOSSLESS_AUDIO = ("DTS-HD MA", "TrueHD", "LPCM", "Atmos")
 MODERN_CODECS = ("x265", "hevc", "h.265", "av1")
 VERSION_KINDS = ("music", "video", "book", "generic")
@@ -136,6 +146,12 @@ VERSION_KINDS = ("music", "video", "book", "generic")
 REJECT_SCORE = -1000.0
 MATCH_THRESHOLD = 80.0
 GRAPHY_THRESHOLD = 68.0     # compilations/discographies: the wanted disc is checked at download
+
+
+def video_source(text: str) -> str:
+    """Return the first recognized source in tracker priority order."""
+    low = text.lower()
+    return next((name for pattern, name, _ in VIDEO_SOURCES if re.search(pattern, low)), "?")
 
 
 def score_facts(row: dict, ctx: dict | None = None) -> dict:

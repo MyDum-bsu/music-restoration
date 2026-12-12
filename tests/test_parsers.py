@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 
+from rnext.planner import VIDEO_SOURCE_WEIGHT
 from rnext.rttopic import parse_dr_table, parse_topic_page
 from scripts.tracker_hunt import guess_kind, parse_music, parse_video
 
@@ -75,6 +76,17 @@ def test_guess_kind_keeps_music_topics_with_duration():
                       "Продолжительность: 00:39:37")
 
     assert kind == "music"
+
+
+@pytest.mark.parametrize(("text", "source", "weight"), [
+    ("BD-Remux from WEB-DL", "BDRemux", 30), ("BD-Rip", "BDRip", 20),
+    ("BRRip", "BDRip", 20), ("webdl", "WEB-DL", 22), ("WEB-Rip", "WEBRip", 12),
+    ("DVB", "HDTV", 5), ("dvd-rip", "DVDRip", 0), ("unknown", "?", 0),
+])
+def test_tracker_source_normalization_preserves_precedence_and_scores(text, source, weight):
+    actual = parse_video("", text)["source"]
+    assert actual == source
+    assert VIDEO_SOURCE_WEIGHT.get(actual, 0) == weight
 
 
 def test_parse_video_reads_a_bdremux_topic():
