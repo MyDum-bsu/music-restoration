@@ -301,7 +301,7 @@ def test_late_metallic_residue_is_present_in_the_vetoed_audio_only(tmp_path, mon
     np.testing.assert_array_equal(quality.decode(source)[0], quality.decode(next(out.glob("*.flac")))[0])
 
 
-def test_provider_credit_failure_preserves_the_whole_release_without_retry(tmp_path, monkeypatch):
+def test_provider_credit_failure_holds_publication_until_explicit_resume(tmp_path, monkeypatch, capsys):
     """Exercise the normal online control flow with isolated catalog and HTTP doubles."""
     from rnext.album import critic, metadata, pipeline
 
@@ -322,20 +322,39 @@ def test_provider_credit_failure_preserves_the_whole_release_without_retry(tmp_p
     def post(url, **kwargs):
         assert url == critic.RESPONSES and kwargs["json"]["model"] == critic.MODEL
         calls.append(url)
-        return Refused()
+        if len(calls) == 1:
+            return Refused()
+        from types import SimpleNamespace
+        answer = json.dumps({"verdict": "flag" if len(calls) == 2 else "unsure",
+                             "defects": [], "evidence": "test"})
+        return SimpleNamespace(status_code=200, json=lambda: {
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": answer}]}],
+            "status": "completed", "model": critic.MODEL,
+            "usage": {"input_tokens": 852, "output_tokens": 71}})
 
+    from scripts.mr_cli.__main__ import main
+    catalog = metadata.Catalog(offline=True)
+    monkeypatch.setattr(metadata, "Catalog", lambda offline: catalog)
     monkeypatch.setattr(pipeline, "NativeCritic",
-                        lambda *args: critic.NativeCritic(*args, key_path=key, post=post))
-    request = Request("Tides - Aphelion", str(dest), sources=(str(src),), drive=False)
+                        lambda *args, **kw: critic.NativeCritic(*args, key_path=key, post=post, **kw))
+    options = ["--work-dir", str(tmp_path / "state"), "--json"]
+    add = ["add-album", "Tides - Aphelion", "--source", str(src), "--out", str(dest),
+           "--no-drive", *options]
+    for _ in range(2):
+        assert main(add) == 1
+        assert "http_429" in json.loads(capsys.readouterr().out)["detail"]
+        assert not dest.exists() and calls == [critic.RESPONSES]
     with State(tmp_path / "state") as state:
-        result = process(state, request, catalog=metadata.Catalog(offline=True))
-        assert result["critic_status"] == {"http_429": 1, "provider_unavailable": 1}
+        job, = state.jobs()
+        assert job["status"] == "interrupted" and job["pending"][0]["stage"] == pipeline.QA
+        assert job["exposure_micro"]["USD"] == critic.RESERVE_USD_MICRO
+    for _ in range(2):
+        assert main(["resume", job["job"], *options]) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["critic_status"] == {"native": 2}
         assert result["vetoes"] == ["001", "002"] and result["processed"] == 0
-        assert result["exposure_micro"] == {"USD": critic.RESERVE_USD_MICRO, "CU": 0}
-        assert result["exposure_micro"] == result["spend_or_reserved_micro"]
-        key.unlink()
-        assert process(state, request, catalog=metadata.Catalog(offline=True)) == result
-        assert calls == [critic.RESPONSES]
+        assert result["exposure_micro"]["USD"] == 3 * critic.RESERVE_USD_MICRO
+        assert calls == [critic.RESPONSES] * 3
     for original, delivered in zip(originals, sorted(dest.glob("*.flac")), strict=True):
         np.testing.assert_array_equal(quality.decode(original)[0], quality.decode(delivered)[0])
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from research.corpus_synth import _clean_music_signal
-from rnext.album.critic import MAX_USD_MICRO, NativeCritic, worst_delta_pair
+from rnext.album.critic import NativeCritic, worst_delta_pair
 from rnext.album.store import State, exclusive
 
 RATE = 44100
@@ -26,7 +26,7 @@ def controls():
 
 def native(state, *, restoration=False):
     clean, damaged = controls()
-    critic = NativeCritic(state, SCOPE, MAX_USD_MICRO)
+    critic = NativeCritic(state, SCOPE, 500_000)
     pairs = {"unchanged": (clean, clean.copy()), "metallic": (clean, damaged)}
     if restoration:
         from rnext.dsp.mastering import restore
@@ -83,8 +83,12 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--native", choices=("controls", "restoration"))
     mode.add_argument("--colab", action="store_true")
+    parser.add_argument("--state-dir", type=Path, help="separate native validation ledger and receipts")
     args = parser.parse_args()
-    with State(ROOT) as state, exclusive(ROOT / "validate.lock"):
+    if args.colab and args.state_dir:
+        parser.error("--state-dir requires --native")
+    root = args.state_dir or ROOT
+    with State(root) as state, exclusive(root / "validate.lock"):
         if args.colab:
             result = gpu(state)
             success = result["status"] == "gpu" and result["clean_bit_exact"]
@@ -92,7 +96,7 @@ def main():
             result = native(state, restoration=args.native == "restoration")
             success = all(row["critic"]["status"] == "native" for row in result["controls"].values())
         report = json.dumps(result, indent=2, allow_nan=False)
-        (ROOT / ((args.native or "colab") + ".json")).write_text(report + "\n")
+        (root / ((args.native or "colab") + ".json")).write_text(report + "\n")
         print(report)
         return int(not success)
 

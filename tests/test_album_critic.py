@@ -284,3 +284,60 @@ def test_credit_exhaustion_persists_and_skips_remaining_audio(tmp_path, excerpt)
         new = critic.listen("002", Pair(excerpt.b, excerpt.a, {}))
         assert not new["accepted"] and new["status"] == "provider_unavailable"
         assert state.spent("job", "USD") == RESERVE_USD_MICRO and calls == [RESPONSES]
+
+    def funded(url, **kwargs):
+        calls.append(url)
+        answer = json.dumps({"verdict": "pass", "defects": [], "evidence": "No added ringing"})
+        return SimpleNamespace(status_code=200, json=lambda: {
+            "output": [{"type": "message", "content": [{"type": "output_text", "text": answer}]}],
+            "status": "completed", "model": MODEL, "usage": {"input_tokens": 852, "output_tokens": 79}})
+
+    with State(tmp_path) as state:
+        resumed = NativeCritic(state, "job", MAX_USD_MICRO, post=funded,
+                               key_path=key_file(tmp_path), retry_failed=True)
+        passed = resumed.listen("001", excerpt)
+        assert passed["accepted"] and passed["request_sha256"] == verdict["request_sha256"]
+        restarted = NativeCritic(state, "job", MAX_USD_MICRO, post=funded, key_path=key)
+        assert restarted.listen("001", excerpt) == passed
+        assert restarted.listen("002", Pair(excerpt.b, excerpt.a, {}))["accepted"]
+        assert state.exposure("job", "USD") == 3 * RESERVE_USD_MICRO
+        assert calls == [RESPONSES] * 3
+
+
+def test_plain_429_retry_once_per_resume_cannot_recycle_budget(tmp_path, excerpt):
+    calls = []
+
+    def refused(url, **kwargs):
+        calls.append(url)
+        return SimpleNamespace(status_code=429, json=lambda: {})
+
+    with State(tmp_path) as state:
+        for expected in ("http_429", "http_429", "budget_exhausted"):
+            critic = NativeCritic(state, "job", 2 * RESERVE_USD_MICRO, post=refused,
+                                  key_path=key_file(tmp_path), retry_failed=True)
+            for _ in range(2):
+                result = critic.listen("001", excerpt)
+                assert not result["accepted"] and result["status"] == expected
+        assert state.exposure("job", "USD") == 2 * RESERVE_USD_MICRO
+        assert calls == [RESPONSES] * 2
+
+
+def test_interrupted_retry_never_replays_on_resume(tmp_path, excerpt):
+    responses = iter([SimpleNamespace(status_code=429, json=lambda: {}), None])
+
+    def post(url, **kwargs):
+        response = next(responses)
+        if response is None:
+            raise KeyboardInterrupt
+        return response
+
+    with State(tmp_path) as state:
+        def resume():
+            return NativeCritic(state, "job", MAX_USD_MICRO, post=post,
+                                key_path=key_file(tmp_path), retry_failed=True).listen("1", excerpt)
+
+        assert resume()["status"] == "http_429"
+        with pytest.raises(KeyboardInterrupt):
+            resume()
+        assert resume() == {"accepted": False, "status": "unknown_after_interruption"}
+        assert state.exposure("job", "USD") == 2 * RESERVE_USD_MICRO

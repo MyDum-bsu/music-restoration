@@ -17,42 +17,87 @@
           "b_sha256": "4e1b580633e32d21a59c996f6d5770a7fb2ac2f0c13134adfe77f40a9ceb1242"
         },
         "critic": {
-          "accepted": false,
-          "status": "http_429",
-          "usd_micro": null,
+          "verdict": "pass",
+          "defects": [],
+          "evidence": "The bright, rounded pluck attacks at 2–5 s and 11–14 s remain distinct in B, and the sustained resonant tails around 6–8 s sound as smooth as A. No new clicks, metallic smear, pumping or image narrowing audible.",
+          "accepted": true,
+          "status": "native",
+          "model": "gpt-6.3-astra",
+          "usd_micro": 9976,
           "reservation_usd_micro": 73728,
           "request_sha256": "a2bb342af94846ad57779fdd032959706887f785d6c6f02080df7dc4890f4f48",
-          "usage": {}
+          "usage": {
+            "input_tokens": 852,
+            "output_tokens": 79
+          }
         }
       },
-      "reconstructed": {
+      "metallic": {
         "excerpt": {
-          "start_seconds": 1.94,
+          "start_seconds": 1.940408163265306,
           "seconds": 15.0,
           "rate": 44100,
           "channels": 2,
           "levels_db": [
-            -19.99998162629583,
-            -19.999999878397595
+            -20.00000045376972,
+            -20.000001349524524
           ],
-          "a_sha256": "4ab0d407c5da2047b0bb2fe0a9db61b64c5daed8dee694a713fa1025f3d249a5",
-          "b_sha256": "8a816601fa2b0f21d402f3c86c5e020d8144278049eeac045e461837f13fea45"
+          "a_sha256": "12046e50368bdce04f3caf6a3e191e896e8c732ca57054c6b0c6d001a0fec277",
+          "b_sha256": "57dc10115d48e4e931075160047e77db2af88107e7747189b7ee74391ded418c"
         },
         "critic": {
+          "verdict": "flag",
+          "defects": [
+            "metallic_sheen"
+          ],
+          "evidence": "Around 4–9 s, B has a conspicuous high, metallic ringing layer over the sustained synth and between the plucked attacks. It lingers in the tails where A sounds smooth and relatively clear.",
           "accepted": false,
-          "status": "http_429",
-          "provider_type": "insufficient_quota",
-          "provider_code": "credit_balance_exhausted",
-          "usd_micro": null,
+          "status": "native",
+          "model": "gpt-6.3-astra",
+          "usd_micro": 9656,
           "reservation_usd_micro": 73728,
-          "request_sha256": "317bef781fa72d4651bde37bb22e26f01b00e45537feab31212e71ba9fe8804c",
-          "usage": {}
+          "request_sha256": "5d6d4c3dda14767e1e0208c4d0cf734b5bfc35ac8831eb8b82140d1a5c03e390",
+          "usage": {
+            "input_tokens": 852,
+            "output_tokens": 71
+          }
+        }
+      },
+      "reconstructed": {
+        "excerpt": {
+          "start_seconds": 1.8165532879818593,
+          "seconds": 15.0,
+          "rate": 44100,
+          "channels": 2,
+          "levels_db": [
+            -19.99998877167909,
+            -20.00000299936737
+          ],
+          "a_sha256": "4cb9df7921f6f884b524878ef9af000dc17435f4e25beeb36eef355c4f35205a",
+          "b_sha256": "c829b7334ce83e07bcbc45604bebeb1a191b16e0eff5d3c5401861a1fafc2b8c"
+        },
+        "critic": {
+          "verdict": "pass",
+          "defects": [],
+          "evidence": "The bright plucked attacks at 0–3 s and 9–12 s remain crisp, and the sustained tones and ringing tails around 5–8 s sound equally smooth. No apparent added metallic sheen, pumping, clicks or narrowing in B.",
+          "accepted": true,
+          "status": "native",
+          "model": "gpt-6.3-astra",
+          "usd_micro": 9816,
+          "reservation_usd_micro": 73728,
+          "request_sha256": "ae1c79b08d2dce9c18ac8e6483b10e55b7d892db71a1a2dc0ec7025513dc5792",
+          "usage": {
+            "input_tokens": 852,
+            "output_tokens": 75
+          }
         }
       }
     },
-    "reserved_usd_micro": 147456,
-    "provider_usage_known": false,
-    "listening_verdicts": 0
+    "reserved_usd_micro": 221184,
+    "provider_usage_known": true,
+    "listening_verdicts": 3,
+    "date_utc": "2026-12-12",
+    "estimated_usd_micro": 29448
   },
   "colab": {
     "gpu_name": "Tesla T4",

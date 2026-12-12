@@ -297,7 +297,7 @@ def _track_record(track):
 
 
 def process(state: State, request: Request, *, critic=None, catalog=None, drive_client=None,
-            phone_client=None, progress=None):
+            phone_client=None, progress=None, retry_failed=False):
     """Run or resume one immutable request. Dependency keys include every upstream decision."""
     notify = progress or (lambda stage, job: None)
     dest = Path(request.dest)
@@ -354,10 +354,24 @@ def process(state: State, request: Request, *, critic=None, catalog=None, drive_
                 execute=checkpoint_solver(state, job, t["id"])))
         notify(QA, job)
         if critic is None:
-            critic = OfflineCritic() if request.offline else NativeCritic(state, job, request.usd_micro)
+            critic = OfflineCritic() if request.offline else NativeCritic(
+                state, job, request.usd_micro, retry_failed=retry_failed and previous is None)
+
+        def terminal(decision):
+            return request.offline or decision["status"] in {
+                "native", "no_candidate", "identical_excerpts", "unmatchable"}
+
+        def adjudicate(track, out):
+            decision = quality.listen(track["source"], track["id"], track["proposal"], critic, out)
+            if not terminal(decision):
+                raise RuntimeError(f"Audio QA stopped ({decision['status']}) for {job}. "
+                                   "Check provider and remaining budget before mr resume.")
+            return decision
+
         for t in tracks:
             t["qa"] = state.step(job, QA, t["id"], [t["sha256"], t["proposal"].digest],
-                                  lambda out: quality.listen(t["source"], t["id"], t["proposal"], critic, out))
+                                  lambda out: adjudicate(t, out),
+                                  valid=lambda saved: terminal(saved.data))
         choices = [[t["sha256"], t["qa"].digest, t["proposal"].digest] for t in tracks]
         plan = state.step(job, QA, "headroom", [choices, peaks.POLICY], lambda _: quality.plan_album(
             tracks, allow_clean_trim=request.allow_clean_trim)).data

@@ -38,7 +38,11 @@ For a disconnected local job use
 
 - After interruption run `mr status`, then `mr resume JOB` with the same
   `--work-dir` if supplied. Reuse the saved job and its ledger.
-- A missing or uncertain native verdict retains the original. If bit-exact
+- A provider error stops QA before publication. After resolving a credit or
+  rate limit, check remaining budget with `mr status` and use `mr resume JOB`.
+  Each retry consumes a fresh reservation under the same cap. Never delete
+  the ledger. An unsettled request cannot be replayed.
+- A native `flag` or `unsure` verdict retains the original. If bit-exact
   retention conflicts with −1 dBTP, keep the source. Use `--allow-clean-trim`
   only with authorization for uniform album attenuation.
 - Report the selected edition, processed and vetoed tracks, peak, arc drift,

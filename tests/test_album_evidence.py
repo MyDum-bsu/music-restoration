@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from research.v4_fidelity import ARMS, METRICS, compare
-from rnext.album.critic import MAX_USD_MICRO, MODEL
+from rnext.album.critic import INPUT_RATE, MODEL, OUTPUT_RATE, RESERVE_USD_MICRO
 from rnext.album.gpu import MAX_CU_MICRO
 from rnext.album.peaks import POLICY
 from rnext.album.store import STAGES
@@ -186,15 +186,26 @@ def test_live_validation_counts_only_returned_verdicts_and_bounds_authorizations
     live = _document("v4-live.json")
     api = live["native"]
     assert api["model"] == MODEL and api["endpoint"] == "/v1/responses"
-    cases = api["cases"].values()
-    assert api["listening_verdicts"] == sum(r["critic"]["status"] == "native" for r in cases)
-    reserve = sum(r["critic"]["reservation_usd_micro"] for r in cases)
-    assert reserve == api["reserved_usd_micro"] <= MAX_USD_MICRO
-    for case in cases:
-        if case["critic"]["status"] != "native":
-            assert not case["critic"]["accepted"]
+    cases = api["cases"]
+    assert api["provider_usage_known"] and api["listening_verdicts"] == len(cases) == 3
+    assert cases["unchanged"]["critic"]["verdict"] == "pass"
+    assert cases["metallic"]["critic"]["verdict"] == "flag"
+    assert "metallic_sheen" in cases["metallic"]["critic"]["defects"]
+    assert cases["reconstructed"]["critic"]["verdict"] == "pass"
+    assert api["reserved_usd_micro"] == len(cases) * RESERVE_USD_MICRO <= 500_000
+    total = 0
+    for case in cases.values():
+        critic = case["critic"]
+        assert critic["status"] == "native" and critic["model"] == MODEL
+        assert critic["accepted"] == (critic["verdict"] == "pass" and not critic["defects"])
+        assert critic["evidence"].strip() and critic["reservation_usd_micro"] == RESERVE_USD_MICRO
+        usage = critic["usage"]
+        cost = INPUT_RATE * usage["input_tokens"] + OUTPUT_RATE * usage["output_tokens"]
+        assert 0 < cost == critic["usd_micro"] <= RESERVE_USD_MICRO
+        total += cost
         a, b = case["excerpt"]["levels_db"]
         assert abs(a-b) <= .1 and case["excerpt"]["seconds"] <= 15
+    assert api["estimated_usd_micro"] == total
     gpu = live["colab"]
     assert gpu["reserved_cu_micro"] <= MAX_CU_MICRO
     assert gpu["session_stopped"] and gpu["sessions_clean_after"] and gpu["clean_bit_exact"]

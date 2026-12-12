@@ -1,11 +1,12 @@
 # Music Restoration v4 cutover
 
-**The offline reconstruction and clean-control gates passed. Live listening is unverified.**
-Both Responses requests returned HTTP 429. The release command treats an unavailable
-critic as a veto. Expect retained originals until provider credit is available.
+**The offline gates passed and all three live comparisons returned native verdicts.**
+On 2026-12-12 the critic passed the unchanged and reconstructed pairs and
+flagged the added metallic tone. A provider failure now stops publication at QA.
 
-On the seven-recording holdout, median reconstruction gain went from 12.752
-to 22.479 dB after delivery. The default beat both the baseline and A-SPADE
+On seven repeatedly evaluated public holdout recordings at 15 dB input SDR,
+median reconstruction gain went from 12.752 to 22.479 dB after offline delivery
+with mock acceptance. The default beat both the baseline and A-SPADE
 on all 30 damaged cases. It beat SS-PEW in 25 cases, rising to 27 with the
 longer run. Both preserved all ten clean controls sample for sample.
 
@@ -48,7 +49,7 @@ private Drive. The default uses CPU and allows up to $2 for listening per job.
 | Use an authorized tracker | `--tracker` enables acquisition if local and Drive intake miss. It needs existing tracker authentication and a supported torrent client. |
 | Omit Drive or include a handset | `--no-drive` skips Drive only. `--phone [SERIAL]` adds an authorized ADB device. |
 | Require complete metadata | `--require-metadata` holds delivery for missing artwork or missing timed lyrics on non-instrumentals. |
-| Limit new listening requests | `--qa-budget-usd N` lowers the cap. A zero cap vetoes unreviewed proposals. `--offline` explicitly uses a mock. |
+| Limit new listening requests | `--qa-budget-usd N` lowers the cap. A zero cap stops live QA if a proposal needs listening. `--offline` explicitly uses a mock. |
 | Spend more CPU time on clipped peaks | `--extended-declip` uses 640 iterations per damaged block. The default is 400. Both use the same safety limits. |
 | Request an optional GPU candidate | `--colab-cu N` permits one T4 allocation with 4–10 CU reserved. It sends the affected tracks to Colab. |
 | Resume | Run `mr status` to see the pending stage, unit and attempt counts, then `mr resume JOB`. Use the same `--work-dir` or `MR_STATE_DIR`. The default state lives under the local XDG state directory. |
@@ -57,6 +58,16 @@ private Drive. The default uses CPU and allows up to $2 for listening per job.
 is left intact. Only explicit `--allow-clean-trim` permits one shared attenuation
 of protected tracks. This changes PCM. Changing options creates a separate job
 and budget. Keep the original job directory, ledger and sources for recovery.
+
+**If live QA stops**, the command exits nonzero before tagging or publication.
+Check `mr status` for the job ID and USD exposure. After restoring credit or
+resolving a rate limit, run `mr resume JOB` with the same state directory.
+Only resume authorizes a fresh attempt for a previously failed HTTP request
+or request/response error. Repeating `add-album` reuses the failure.
+Resume reuses completed verdicts, including flags, and reserves another
+$0.073728 for each retry against the original job cap. It cannot recover an
+exhausted job budget or replay an unsettled request after a crash. Previously
+published releases remain protected from replacement.
 
 Check the command's JSON receipt for processed tracks, vetoes, coverage and
 verified destinations. Inspect `report.json` for per-track evidence and
@@ -116,8 +127,8 @@ entry points. The [v4 controller](../rnext/album/pipeline.py) owns six stages.
    available for explicit experiments. Separation and generated bandwidth are
    excluded from automatic mastering because they can add material.
 4. **Gate audio.** Test candidate level, spikes and phase, then apply the native
-   veto. A flag, uncertain answer, bad response or absent credit restores the
-   original. Recompute shared headroom after vetoes. Preserve 16 samples on each
+   veto. A `flag` or `unsure` verdict retains the original. A bad response
+   or absent credit interrupts the job. Recompute shared headroom after vetoes. Preserve 16 samples on each
    side of a join and taper the correction over up to 5 ms. Verify decoded
    crossing, slope and curvature errors, continuous true peak, correlation
    change of at least −0.02 and inter-track loudness drift of at most 0.5 LU.
@@ -141,8 +152,8 @@ The [state store](../rnext/album/store.py) uses SQLite WAL, synchronous commits,
 kernel locks and fsynced artifact manifests. It reconciles both sides of a rename,
 pins the input audio, track order and destinations, and rechecks committed files.
 An interrupted calculation can restart. Verified work is reused, including
-completed transfers. A lost paid response retains its reservation and cannot be
-resubmitted by resume. Each destination commits independently. An interrupted
+completed transfers. An unsettled reservation survives a crash and prevents
+resubmission of that request. Each destination commits independently. An interrupted
 external acknowledgement can require rechecking or repeating an idempotent scan.
 
 ## [OFFLINE BENCHMARK]
@@ -458,6 +469,13 @@ The receipt includes the generation parameters and decoded audio hashes.
 
 ### Test results
 
+On 2026-12-12 the offline suite passed **557/557** tests in 691.08 s.
+The CLI regression holds publication after a simulated credit failure, then
+resumes the same job and honors both `flag` and `unsure`. Ledger tests
+cover a successful retry, repeated 429s, cap exhaustion and a crash during
+retry. The funded control receipts also matched an offline replay of the
+two control requests, including their SHA-256 hashes.
+
 At `2303e92`, Python 3.12.3 in the checkout and Python 3.10.22 in a clean
 Git archive each passed **555/555** pytest cases. The two JUnit files listed
 the same test IDs, including 151 cases in the album and v4 mastering modules.
@@ -481,25 +499,43 @@ returned zero matches.
 The [sanitized live receipts](validation/v4-live.json) cover generated controls
 only. No paid test is part of CI or the offline reproduction commands.
 
-| Service | Attempt | Observed outcome | Budget treatment |
-|---|---|---|---|
-| `gpt-6.3-astra` on `/v1/responses` | Unchanged and reconstructed comparisons, two synchronized 15 s stereo WAVs per request at 44.1 kHz | Both HTTP 429. The reconstructed request returned `insufficient_quota` and `credit_balance_exhausted`. **Zero listening verdicts.** | $0.073728 reserved per request, $0.147456 total. No provider usage returned. Actual charge unknown. |
-| Colab Pro+ | One Tesla T4, two four-second PCM24 controls, 1.32 CU/hour reported rate | Clean sample-exact. Clipped candidate failed its held-out error test and passed through unchanged at 27.728 dB SDR before and after. Worker time 11.345 s. Session stopped and no active session remained. | 10 CU reserved. The observed balance delta was zero. Delayed billing is possible. |
+On 2026-12-12, both `--native controls` and `--native restoration` exited
+successfully using the same fresh `--state-dir`. Each request sent two 15 s
+stereo WAV excerpts at 44.1 kHz to `gpt-6.3-astra` on `/v1/responses`.
+All three returned HTTP 200 and `status=native`.
 
-The unchanged comparison began at 0 s, the reconstruction at 1.94 s. The
-exported pairs matched to within 0.001 dB near −20 LUFS. The metallic live
-probe was skipped after the first failure. Its offline veto test cannot establish
-audible quality. Neither request established how the provider handles channel
-separation. The local stereo gate runs independently of the critic.
+| Comparison | Start (s) | Verdict | Defects | Input / output tokens | Estimated USD |
+|---|---:|---|---|---:|---:|
+| Unchanged | 0 | pass | None | 852 / 79 | $0.009976 |
+| Added metallic tone | 1.940408 | flag | `metallic_sheen` | 852 / 71 | $0.009656 |
+| Clipped source vs reconstruction | 1.816553 | pass | None | 852 / 75 | $0.009816 |
+
+The critic reported ringing around 4–9 s in the damaged excerpt. The
+reconstruction pass means it heard no new defects on this excerpt. It
+does not establish listener preference or channel separation. The local
+stereo gate runs independently. Exported levels matched within 0.000015 dB
+near −20 LUFS. The two controls reserved $0.147456. Including restoration,
+the ledger reserved **$0.221184** against a $0.50 cap and recorded
+**$0.029448** in estimated usage from returned token counts. These figures
+exclude the earlier two HTTP 429 attempts, which reserved $0.147456 in a
+separate ledger and returned no usage.
+
+The earlier Colab Pro+ run used one Tesla T4 for two four-second PCM24
+controls at a reported 1.32 CU/hour. The clean control was sample-exact.
+The clipped candidate failed its held-out error test and passed through
+unchanged at 27.728 dB SDR. Worker time was 11.345 s. The session stopped
+and no active session remained. The run reserved 10 CU and the observed
+balance delta was zero. Delayed billing is possible.
+
 The T4 ran the neural source at `39507b4`. Later learning and
 selection changes have **CPU-only** validation. No second allocation was made.
 
-The live excerpts used a 10 ms search grid. On a later offline stress test
+The earlier 429 attempts used a 10 ms search grid. In an offline stress test
 with two opposite-channel impulses exactly 15 seconds minus one sample apart,
 that grid missed one impulse at all five rates. The current selector sums
 entering and leaving residual power at every native sample position. It
 captured both impulses at 8, 11.025, 44.1, 48 and 96 kHz, with a maximum
-exported level difference below 0.00003 dB. This revision was tested offline.
+exported level difference below 0.00003 dB. The funded comparisons used this sample-level selector.
 
 The [critic](../rnext/album/critic.py) reads only `OPENAI_API_KEY` from
 `~/.config/darkfactory/openai-api.env`. It maximizes the energy of the
@@ -513,9 +549,9 @@ harshness, smearing, pumping, collapse, clicks or other defects veto the edit.
 The ledger reserves 4,096 input tokens at $8 per million and 1,024 output
 tokens at $40 per million using the [standard rate assumptions](https://developers.openai.com/api/docs/pricing).
 Review rates before changing model or tier. The $2 cap permits at most 27
-distinct requests under this reservation. Usage estimates never replenish
-authorization. Uncertainty consumes the reservation. Any later proposals
-without a pass revert to their sources. The GPU uses a separate local lease,
+attempts including retries under this reservation. Usage estimates never replenish
+authorization. Uncertainty consumes the reservation. Insufficient remaining
+authorization stops QA before publication. The GPU uses a separate local lease,
 a pre-reservation, rate and elapsed-time guards, and verified teardown.
 
 Read-only preflight found a readable key, an authenticated idle Colab account

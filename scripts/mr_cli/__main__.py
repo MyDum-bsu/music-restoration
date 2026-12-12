@@ -100,7 +100,7 @@ def _run(args):
         def progress(stage, job):
             print(f"[{job}] {stage}", file=sys.stderr, flush=True)
 
-        return process(state, request, progress=progress)
+        return process(state, request, progress=progress, retry_failed=args.command == "resume")
 
 
 def main(argv=None):

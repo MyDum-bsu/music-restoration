@@ -38,7 +38,7 @@ SCHEMA = {"type": "object", "additionalProperties": False,
               "defects": {"type": "array", "items": {"type": "string", "enum": list(DEFECTS)}},
               "evidence": {"type": "string"}}}
 
-# Standard tier. Audio and text use the same input price. No tools, no retries.
+# Standard tier. Audio and text use the same input price. No tools or automatic retries.
 # Two 15 s clips cost 600 input tokens at 20/s. Bound the fixed prompt, schema
 # and protocol overhead generously. Always charge uncached input rates.
 INPUT_RATE, OUTPUT_RATE = 8, 40  # micro-USD per token
@@ -198,13 +198,26 @@ def _verdict(doc):
             "status": "native", "model": doc["model"]}
 
 
+def _provider_blocked(result):
+    return (result.get("status") in {"http_401", "http_403", "http_429"}
+            or result.get("provider_type") == "insufficient_quota"
+            or result.get("provider_code") == "credit_balance_exhausted")
+
+
 class NativeCritic:
-    """A single Responses request per unique audio pair. Every uncertainty is a veto."""
-    def __init__(self, state: State, scope: str, cap: int, *, key_path=None, post=requests.post):
+    """One request per pair per authorized attempt. Every uncertainty is a veto."""
+    def __init__(self, state: State, scope: str, cap: int, *, key_path=None,
+                 post=requests.post, retry_failed=False):
         if type(cap) is not int or not 0 <= cap <= MAX_USD_MICRO:
             raise ValueError("audio budget must be in [0, 2] USD")
         self.state, self.scope, self.cap = state, scope, cap
         self.key_path, self.post = key_path, post
+        # Snapshot before listening. A failure in this run never authorizes its own retry.
+        self.retryable = set()
+        if retry_failed:
+            self.retryable = {key for key, result in state.answers(scope, "USD").items()
+                              if _provider_blocked(result) or result["status"].startswith("http_")
+                              or result["status"] == "request_or_response_error"}
 
     def listen(self, track: str, pair: Pair) -> dict:
         try:
@@ -213,21 +226,25 @@ class NativeCritic:
             return {"status": "configuration_or_audio_error", "accepted": False}
         request = fingerprint(body)
         prior = self.state.answers(self.scope, "USD")
-        if request in prior:
-            return {"accepted": False, **prior[request]}
-        # Do not send the rest of the album into a known authorization or
-        # credit failure. This also works after a restart with no key file.
-        for result in prior.values():
-            if (result.get("status") in {"http_401", "http_403"}
-                    or result.get("provider_type") == "insufficient_quota"
-                    or result.get("provider_code") == "credit_balance_exhausted"):
+        # Keep the original body hash and all reservations. Deterministic attempt
+        # keys let reserve() serialize competing claims, including interrupted retries.
+        attempt = request
+        while attempt + ":retry" in prior:
+            attempt += ":retry"
+        if attempt in prior:
+            if attempt not in self.retryable:
+                return {"accepted": False, **prior[attempt]}
+            attempt += ":retry"
+        for key, result in prior.items():
+            if (key not in self.retryable and key + ":retry" not in prior
+                    and _provider_blocked(result)):
                 return {"accepted": False, "status": "provider_unavailable", "usd_micro": 0}
         try:
             key = api_key(self.key_path)
         except (OSError, ValueError):
             return {"status": "configuration_or_audio_error", "accepted": False}
         try:
-            cached = self.state.reserve(self.scope, "USD", request, RESERVE_USD_MICRO, self.cap)
+            cached = self.state.reserve(self.scope, "USD", attempt, RESERVE_USD_MICRO, self.cap)
         except BudgetExceeded:
             return {"status": "budget_exhausted", "accepted": False}
         if cached is not None:
@@ -261,5 +278,5 @@ class NativeCritic:
             result = {"accepted": False, "status": "request_or_response_error"}
         result.update(usd_micro=charge, reservation_usd_micro=RESERVE_USD_MICRO,
                       request_sha256=request, usage=usage if charge is not None else {})
-        self.state.settle(self.scope, "USD", request, charge, result)
+        self.state.settle(self.scope, "USD", attempt, charge, result)
         return result
